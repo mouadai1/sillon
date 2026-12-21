@@ -60,6 +60,7 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
   const [boulon, setBoulon] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [sansWebGL, setSansWebGL] = useState(false);
   const etat = useRef({ position, talonnable, boulon });
   etat.current = { position, talonnable, boulon };
 
@@ -69,7 +70,15 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
     scene.background = new THREE.Color('#0d1d20');
     scene.fog = new THREE.Fog('#0d1d20', 40, 90);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch {
+      // Pas de WebGL (appareil ancien, mode économie, navigateur intégré) :
+      // on le dit, sans faire tomber le reste de l'application.
+      setSansWebGL(true);
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     el.appendChild(renderer.domElement);
@@ -489,6 +498,12 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
       </header>
       <div className="aig3d-corps">
         <div className="scene" ref={hote}>
+          {sansWebGL && (
+            <div className="sans-webgl">
+              <strong>La vue 3D ne peut pas s’afficher sur cet appareil.</strong>
+              <p>Ce navigateur n’a pas accès à WebGL (appareil ancien, mode économie d’énergie, ou navigateur intégré à une application). Ouvrez le lien dans Chrome ou Safari. Les fiches des composants restent consultables à côté.</p>
+            </div>
+          )}
           <div className="etat-aig">
             <span>Position <strong>{position}</strong></span>
             <span className={controle ? 'ok' : 'ko'}>{controle ? 'Contrôle obtenu' : 'SANS CONTRÔLE'}</span>
@@ -502,7 +517,7 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
         <aside className="aig3d-panneau">
           <section>
             <h3>Manœuvre</h3>
-            <button className="primaire" onClick={() => api.current?.manoeuvrer()} disabled={occupe}>
+            <button className="primaire" onClick={() => api.current?.manoeuvrer()} disabled={occupe || sansWebGL}>
               Manœuvrer vers {position === 'directe' ? 'déviée' : 'directe'}
             </button>
             <ol className="phases">
@@ -517,9 +532,9 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
           <section>
             <h3>Faire passer un essieu</h3>
             <div className="actions">
-              <button className="petit" onClick={() => api.current?.passer('pointe')} disabled={occupe}>En pointe</button>
-              <button className="petit" onClick={() => api.current?.passer('talon')} disabled={occupe}>En talon (bien disposée)</button>
-              <button className="petit" onClick={() => api.current?.passer('talonnage')} disabled={occupe}>Talonnage (mal disposée)</button>
+              <button className="petit" onClick={() => api.current?.passer('pointe')} disabled={occupe || sansWebGL}>En pointe</button>
+              <button className="petit" onClick={() => api.current?.passer('talon')} disabled={occupe || sansWebGL}>En talon (bien disposée)</button>
+              <button className="petit" onClick={() => api.current?.passer('talonnage')} disabled={occupe || sansWebGL}>Talonnage (mal disposée)</button>
             </div>
             <div className="actions">
               <span className="doux">Aiguille :</span>

@@ -29,3 +29,5 @@
   .scene{height:58vh;flex:none}
   .aig3d-panneau{border-left:0;border-top:1px solid var(--trait)}
 }
+.sans-webgl{position:absolute;inset:0;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;max-width:520px;margin:auto}
+.sans-webgl p{color:var(--doux);margin:0}

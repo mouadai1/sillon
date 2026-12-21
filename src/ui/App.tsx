@@ -4,6 +4,7 @@ import { QUIZ } from '../quiz/donnees';
 import { Accueil } from './Accueil';
 import { Poste } from './Poste';
 import { QuizVue } from './QuizVue';
+import { Garde } from './Garde';
 
 const Aiguillage3D = lazy(() => import('./Aiguillage3D'));
 
@@ -19,16 +20,20 @@ export function App() {
   const aller = (h: string) => { location.hash = h; };
   const retour = () => { location.hash = 'accueil'; };
 
-  const scenario = SCENARIOS.find((s) => s.id === route);
-  if (scenario) return <Poste key={scenario.id} scenario={scenario} retour={retour} />;
-  const quiz = QUIZ.find((q) => q.id === route);
-  if (quiz) return <QuizVue key={quiz.id} quiz={quiz} retour={retour} />;
-  if (route === 'aiguillage-3d') {
-    return (
-      <Suspense fallback={<p style={{ padding: 24 }}>Chargement de la vue 3D…</p>}>
-        <Aiguillage3D retour={retour} />
-      </Suspense>
-    );
+  return <Garde key={route} retour={retour}>{ecran()}</Garde>;
+
+  function ecran() {
+    const scenario = SCENARIOS.find((s) => s.id === route);
+    if (scenario) return <Poste key={scenario.id} scenario={scenario} retour={retour} />;
+    const quiz = QUIZ.find((q) => q.id === route);
+    if (quiz) return <QuizVue key={quiz.id} quiz={quiz} retour={retour} />;
+    if (route === 'aiguillage-3d') {
+      return (
+        <Suspense fallback={<p style={{ padding: 24 }}>Chargement de la vue 3D…</p>}>
+          <Aiguillage3D retour={retour} />
+        </Suspense>
+      );
+    }
+    return <Accueil aller={aller} />;
   }
-  return <Accueil aller={aller} />;
 }
