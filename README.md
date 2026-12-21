@@ -87,6 +87,14 @@ moteur, build, puis publication sur GitHub Pages. À activer une fois dans le
 dépôt : *Settings → Pages → Source : GitHub Actions*. (Pages sur un dépôt
 privé demande un compte GitHub payant ; sinon, rendre le dépôt public.)
 
+Tant que Pages reste en mode « Deploy from a branch », le site fonctionne
+quand même : la racine renvoie vers `app/`, une version compilée commitée.
+Après toute modification, la régénérer avant de pousser :
+
+```bash
+npm run build:pages
+```
+
 ## Origine
 
 L'architecture (moteur piloté par les données, séparation moteur/gare) et une
