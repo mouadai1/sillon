@@ -27,50 +27,65 @@ document officiel qui fait foi, jamais Sillon.**
 
 ---
 
-## Objet
+## Ce qu’on y fait
 
-Trois manques ont motivé ce projet :
+**Leçons guidées** — quatre leçons pas à pas : lire le TCO et former un
+itinéraire ; itinéraire dévié, ralentissement et rappel 30 ; carré fermé,
+PPCA et bulletin C-B.A. ; voie unique en cantonnement téléphonique.
 
-1. **La langue et le règlement.** Les simulateurs de signalisation existants
-   sont anglophones et reposent sur la réglementation britannique ou
-   européenne. Aucun ne traite la signalisation de type français telle qu'elle
-   est pratiquée au Maroc.
-2. **Le mode dégradé.** Les simulateurs disponibles enseignent la marche
-   normale. Or le métier commence quand une installation tombe en dérangement :
-   signal éteint, aiguille sans contrôle, défaut de libération d'un canton.
-3. **L'accès.** Les outils professionnels sont sous licence, hors ligne, et
-   réservés aux organismes de formation ou aux exploitants.
+**Exercices évalués** — sept exercices sans aide : heure de pointe, raté
+d’ouverture, aiguille sans contrôle (moteur), aiguille en dérangement
+(l’aiguille elle-même), zone occupée à tort et annulateur de verrou, voie
+unique avec carré en dérangement, examen. Chaque faute est relevée avec son
+article ; le bilan donne la note et la ponctualité.
+
+**Réviser** — quiz des signaux (S1A), de la conduite à tenir (S1B, S5A, S6A)
+et des enclenchements (les 30 affirmations du cours S6A, avec corrigé).
+
+**Appareil de voie en 3D** — branchement simple : aiguilles, VCC en trois
+temps, contrôle, cœur, contre-rails, passages d’essieu en pointe, en talon,
+talonnage, boulon de calage.
+
+## Ce que le moteur applique
+
+| Règle | Référence |
+| --- | --- |
+| Indications des signaux, plaques, règle de l’œilleton, signal éteint | S1A art. 101, 112, 203-219, 220-221, 302-303 |
+| Carré fermé : se faire reconnaître, C-B.A. ou 363 C, 30 km/h sur les appareils | S1B art. 101, 103 |
+| Sémaphore de B.A.L. franchi de lui-même en marche à vue | S1B art. 201 |
+| PPCA avant ouverture ou autorisation | S6A art. 203 |
+| Temps moral, fermeture devant un train | S6A art. 206 |
+| Enclenchements d’itinéraire, de flanc, zone isolée, transit souple | S6A art. 309, 316, 318 |
+| Enclenchement d’approche, destruction temporisée | S6A art. 319, 334 |
+| Sens contraires sur voies banalisées | S6A art. 333 |
+| Dérangements : aviser, carnet, raté d’ouverture, aiguille | S6A art. 112-113, 216-218 |
+| Annulateur de verrou | S6A art. 310-312 |
+| Cantonnement téléphonique : demande, annonce, reddition | S5A |
 
 ## Modèle de données
 
-La définition d'une gare suit la structure de sa consigne d'utilisation des
-installations de sécurité (dite « consigne rose » dans la pratique française) :
-
-| Chapitre de la consigne        | Type dans `src/engine/types.ts`                  |
-| ------------------------------ | ------------------------------------------------ |
-| Plan de voies                  | `VoieDef`, `CantonDef`, `NoeudDef`                |
-| Appareils de voie              | `AppareilDeVoieDef`, `ComposantsAppareil`         |
-| Signalisation                  | `SignalDef`, `TypeSignal`, `IndicationSignal`     |
-| Tableau des itinéraires        | `Itineraire`                                      |
-| Enclenchements                 | `Enclenchement`                                   |
-| Dérangements                   | `ProcedureDerangement`, `Derangement`             |
-
-Le moteur (`src/engine/`) ne contient aucune donnée de gare. Ajouter une gare,
-c'est écrire un fichier dans `src/gares/` — aucune modification du moteur,
-aucune compilation privée, aucun outillage réservé.
+La gare est un graphe de nœuds et de zones. Les trains suivent la position
+réelle des aiguilles. Le tableau des itinéraires est **calculé depuis la
+géométrie** (`src/engine/reseau.ts`), avec protection de flanc, glissement et
+incompatibilités : déclarer une gare, c’est déclarer ses voies, ses
+diagonales, ses aiguilles et ses signaux (`src/gares/`). Le moteur ne contient
+aucune donnée de gare.
 
 ## Démarrage
 
 ```bash
 npm install
-npm run dev
+npm run dev        # http://localhost:5173
+npm run verif      # contrôles automatiques du moteur
+npm run build      # typecheck + build statique dans dist/
 ```
 
-## Production
+## Déploiement
 
-```bash
-npm run build      # typecheck + build dans dist/
-```
+Chaque push sur `main` lance `.github/workflows/deploy.yml` : contrôles du
+moteur, build, puis publication sur GitHub Pages. À activer une fois dans le
+dépôt : *Settings → Pages → Source : GitHub Actions*. (Pages sur un dépôt
+privé demande un compte GitHub payant ; sinon, rendre le dépôt public.)
 
 ## Origine
 
