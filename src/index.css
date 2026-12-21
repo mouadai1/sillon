@@ -1,0 +1,51 @@
+:root {
+  --fond: #0e1116;
+  --panneau: #161b22;
+  --bord: #2a313a;
+  --texte: #e6edf3;
+  --attenue: #8b949e;
+  --rail: #4a545f;
+  --occupe: #d1242f;
+  --libre: #3fb950;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); }
+.app { display: flex; flex-direction: column; height: 100vh; }
+.barre {
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 16px; background: var(--panneau);
+  border-bottom: 1px solid var(--bord); flex-wrap: wrap;
+}
+.barre h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.barre .sous { font-size: 12px; color: var(--attenue); }
+.horloge { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
+button {
+  background: #21262d; color: var(--texte); border: 1px solid var(--bord);
+  border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+}
+button:hover { background: #30363d; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+.corps { display: flex; flex: 1; min-height: 0; }
+.plan { flex: 1; padding: 16px; overflow: auto; }
+.lateral {
+  width: 340px; border-left: 1px solid var(--bord); background: var(--panneau);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.bloc { padding: 12px 14px; border-bottom: 1px solid var(--bord); overflow-y: auto; }
+.bloc h2 {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .8px;
+  color: var(--attenue); margin: 0 0 8px;
+}
+.it { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.journal { font-size: 12px; line-height: 1.5; flex: 1; }
+.journal div { padding: 2px 0; border-bottom: 1px solid #1d232b; }
+.j-ok { color: var(--libre); }
+.j-alerte { color: #d29922; }
+.j-faute { color: var(--occupe); }
+.j-info { color: var(--attenue); }
+.avert {
+  background: #2d2111; border: 1px solid #5c4318; color: #e3b341;
+  font-size: 11px; padding: 6px 10px; border-radius: 6px;
+}
