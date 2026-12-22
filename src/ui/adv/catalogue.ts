@@ -153,6 +153,45 @@ export function regler<K extends keyof Config>(actuelle: Config, cle: K, valeur:
   return { config, ajuste: cles.filter((k) => k !== cle && config[k] !== actuelle[k]) };
 }
 
+// --- Enclenchement de l’aiguille par le signal ------------------------------
+
+export interface Enclenchement { type: 'toc' | 'serrure' | 'electrique'; nom: string; texte: string; refus: string; ref: string }
+/** Comment l’aiguille est immobilisée quand le signal qui la protège est ouvert (itinéraire établi). */
+export function enclenchementDe(c: Config): Enclenchement {
+  if (c.commande === 'levier-i' || c.commande === 'funiculaire') {
+    return {
+      type: 'toc', nom: 'Toc (enclenchement mécanique)',
+      texte: 'Au poste mécanique, le levier de signal et le levier d’aiguille sont liés par des tocs. Signal ouvert : le toc s’engage dans l’encoche du levier d’aiguille, qui ne peut plus être renversé. On referme d’abord le signal, le toc se dégage.',
+      refus: 'Levier d’aiguille enclenché par le TOC : le signal qui protège l’aiguille est ouvert. Refermez d’abord le signal.',
+      ref: 'Livret § 33.3 (levier I enclenchable par toc)',
+    };
+  }
+  if (c.commande === 'moteur') {
+    return {
+      type: 'electrique', nom: 'Enclenchement électrique',
+      texte: 'Itinéraire établi : les relais d’enclenchement coupent la commande du moteur. L’ordre de manœuvre n’arrive pas au mécanisme tant que l’itinéraire n’est pas détruit (et, train engagé, tant que la zone n’est pas libérée).',
+      refus: 'Commande coupée par l’enclenchement électrique : l’itinéraire qui emprunte l’aiguille est établi. Refermez d’abord le signal.',
+      ref: 'Livret § 31 (circuits de commande et de contrôle)',
+    };
+  }
+  return {
+    type: 'serrure', nom: 'Serrure S',
+    texte: 'Levier à pied d’œuvre condamné par une serrure S à pêne saillant : sa clé est prisonnière au poste tant que le signal est ouvert. Pour manœuvrer, le poste referme le signal, libère la clé, et l’agent ouvre la serrure.',
+    refus: 'Levier condamné par la SERRURE S : la clé est prisonnière au poste tant que le signal est ouvert. Refermez d’abord le signal.',
+    ref: 'Livret § 33.3 (levier I, levier Saxby : enclenchables par serrure S)',
+  };
+}
+
+/** Peut-on ouvrir le signal qui protège l’aiguille ? */
+export function signalOuvrable(c: Config, m: Meca, boulon: boolean): string | null {
+  const a = analyser(c, m);
+  if (!a.appliquee) return 'Aiguille entrebâillée : le signal reste fermé.';
+  if (m.avarie) return 'Aiguille en dérangement : le signal reste fermé.';
+  if (a.controle === false) return 'Pas de contrôle de position : le signal reste fermé.';
+  if (boulon) return 'Boulon de calage posé : franchissement réglé par ordre, pas par l’ouverture du signal.';
+  return null;
+}
+
 export const CONFIG_DEFAUT: Config = { commande: 'moteur', verrou: 'vcc', controleur: 'vcc1980', talon: 'non' };
 
 // --- État mécanique et séquences -------------------------------------------
@@ -357,6 +396,9 @@ export const FICHES = {
   pattes: { famille: 'Croisement', nom: 'Pattes de lièvre', texte: 'Chaque rail qui arrive au croisement s’écarte après la gorge et longe la branche opposée de la pointe de cœur. Il porte la roue au droit de la lacune, là où sa file est interrompue.', ref: 'Livret § 33.1' },
   'contre-rails': { famille: 'Croisement', nom: 'Contre-rails', texte: 'Face au cœur, sur les files extérieures. Ils retiennent l’essieu par la face arrière de la roue, pour que le boudin de la roue opposée ne heurte pas la pointe de cœur ni ne s’engage dans la mauvaise ornière.', ref: 'Livret § 33.1' },
   traverses: { famille: 'Voie', nom: 'Traverses et ballast', texte: 'Sous l’appareil, les traverses s’allongent pour porter les deux voies. Sous les VCC, une pièce de bois 3A ; ballast réglé 60 mm sous son dessus.', ref: 'Livret § 32.2' },
+  signal: { famille: 'Verrouillage', nom: 'Signal de protection (carré)', texte: 'Il protège l’aiguille pour les trains qui l’abordent en pointe. Fermé : deux feux rouges (carré). Ouvert : feu vert pour la voie directe, rappel de ralentissement 30 (deux feux jaunes horizontaux) pour la voie déviée. Il ne s’ouvre que si l’aiguille est contrôlée dans la bonne position ; une fois ouvert, il l’enclenche. Touchez-le pour l’ouvrir ou le fermer.', ref: 'S1A · livret § 33.3' },
+  toc: { famille: 'Verrouillage', nom: 'Toc', texte: 'Pièce d’enclenchement mécanique entre leviers. Signal ouvert, le toc entre dans l’encoche du levier d’aiguille et l’immobilise.', ref: 'Livret § 33.3' },
+  serrure: { famille: 'Verrouillage', nom: 'Serrure S', texte: 'Serrure à pêne saillant qui condamne un levier à pied d’œuvre. Sa clé est prisonnière au poste tant que l’itinéraire est établi.', ref: 'Livret § 33.3' },
   boulon: { famille: 'Verrouillage', nom: 'Boulon de calage', texte: 'Immobilisation provisoire d’une aiguille en dérangement, en attendant l’agent d’entretien. En principe sur la LAME COLLÉE, au plus près de la pointe, dans la chambrée de la première tringle d’écartement, appuyé contre une pièce fixe qui s’oppose à son déplacement vers la pointe.', ref: 'S6A annexe 1' },
   essieu: { famille: 'Voie', nom: 'Essieu et boudins', texte: 'Le boudin (en rouge) est côté intérieur de chaque roue. En pointe, la lame appliquée guide le boudin d’une roue ; celui de l’autre roue passe dans l’ornière, entre la lame ouverte et sa contre-aiguille.' },
 } satisfies Record<string, Fiche>;
@@ -365,16 +407,19 @@ export type Composant = keyof typeof FICHES;
 export const FAMILLES: Famille[] = ['Voie', 'Tringlerie', 'Verrouillage', 'Commande', 'Contrôle', 'Croisement'];
 
 /** Les organes qu’on touche pour agir. */
-export const ACTION: Partial<Record<Composant, 'manoeuvrer' | 'verrou'>> = {
+export const ACTION: Partial<Record<Composant, 'manoeuvrer' | 'verrou' | 'signal'>> = {
   moteur: 'manoeuvrer', 'levier-l': 'manoeuvrer', 'levier-i': 'manoeuvrer', renvoi: 'manoeuvrer',
   funiculaire: 'manoeuvrer', saxby: 'manoeuvrer', attaque: 'manoeuvrer', manoeuvre: 'manoeuvrer',
-  verrou1960: 'verrou', c1949: 'verrou', speciale: 'verrou',
+  verrou1960: 'verrou', c1949: 'verrou', speciale: 'verrou', signal: 'signal',
 };
 
 /** Ce qui est visible pour une configuration donnée. */
 export function presents(c: Config): Set<Composant> {
   const p = new Set<Composant>(['contre-aiguille', 'aiguille', 'coussinets', 'butees', 'entretoises', 'talon', 'tringle2',
-    'manoeuvre', 'intermediaires', 'coeur', 'pattes', 'contre-rails', 'traverses', 'boulon', 'essieu']);
+    'manoeuvre', 'intermediaires', 'coeur', 'pattes', 'contre-rails', 'traverses', 'boulon', 'essieu', 'signal']);
+  const e = enclenchementDe(c).type;
+  if (e === 'toc') p.add('toc');
+  if (e === 'serrure') p.add('serrure');
   p.add(c.verrou === 'tringle1960' ? 'speciale' : 'tringle1');
   if (c.verrou === 'vcc') ['vcc', 'piece-verrou', 'c-main', 'patte-glissement', 'accouplement'].forEach((k) => p.add(k as Composant));
   if (c.verrou === 'tringle1960') p.add('verrou1960');

@@ -26,7 +26,7 @@ const critiques = (sim: Simulation) => fautes(sim).filter((f) => f.gravite === '
 const resume = (sim: Simulation) => fautes(sim).map((f) => `[${f.gravite}] ${f.libelle}`).join(' | ');
 
 import { pilote } from './pilote';
-import { analyser, COURSE_MM, mecaInitiale, permis, regler, sequence, type Config, type Meca, type Phase } from '../src/ui/adv/catalogue';
+import { analyser, COURSE_MM, enclenchementDe, mecaInitiale, permis, regler, sequence, signalOuvrable, type Config, type Meca, type Phase } from '../src/ui/adv/catalogue';
 // ===========================================================================
 console.log('\n— Tableau des itinéraires —');
 {
@@ -327,6 +327,11 @@ console.log('\n— Appareil de voie : verrous et contrôleurs —');
   const ma = mecaInitiale({ commande: 'levier-i', verrou: 'attaque1950', controleur: 'paulve', talon: 'non' });
   const pha = sequence({ commande: 'levier-i', verrou: 'attaque1950', controleur: 'paulve', talon: 'non' }, ma);
   verifier('Attaque 1950 : décalage, translation, calage', pha.length === 3 && pha[0].effets.calD?.[1] === 0 && pha[2].effets.calG?.[1] === 1);
+  verifier('Enclenchement : toc au poste mécanique, serrure S à pied d’œuvre, coupure électrique sur moteur',
+    enclenchementDe({ ...vcc, commande: 'levier-i' }).type === 'toc' && enclenchementDe(pv).type === 'serrure' && enclenchementDe(vcc).type === 'electrique');
+  verifier('Signal ouvrable seulement aiguille contrôlée, sans boulon',
+    signalOuvrable(vcc, mecaInitiale(vcc), false) === null && signalOuvrable(vcc, { ...mecaInitiale(vcc), s: 0.5 }, false) !== null
+    && signalOuvrable(vcc, { ...mecaInitiale(vcc), cG: 1 }, false) !== null && signalOuvrable(vcc, mecaInitiale(vcc), true) !== null);
 }
 
 console.log(`\n${ok} pass, ${ko} fail`);

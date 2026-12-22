@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  ACTION, analyser, mecaInitiale, presents, sequence, sequenceVerrou,
+  ACTION, analyser, enclenchementDe, mecaInitiale, presents, sequence, sequenceVerrou, signalOuvrable,
   type Composant, type Config, type Meca, type Phase, type Var,
 } from './catalogue';
 
@@ -16,8 +16,9 @@ export const G = 1.435;
 const R = 110;
 const LB = 7.5;
 const OUV = 0.24;                      // ouverture à la pointe, exagérée ×1,5 pour qu’on la voie
-const XMIN = -9;
-const XMAX = 32;
+const XMIN = -26;
+const XMAX = 48;
+const X_POSTE = -9;                     // bout de la transmission (le poste est raccourci)
 const Y0 = 0.02;                       // dessous des rails (dessus des coussinets)
 const YR = 0.18;                       // dessus des rails
 const X_VCC = 0.3;                     // VCC et pièce de bois 3A
@@ -25,6 +26,7 @@ const X_ACC = 0.52;                    // tringle d’accouplement
 const X_T1 = 0.82;                     // 1re tringle d’écartement
 const X_T2 = 2.7;                      // 2e tringle
 const X_COUPE = 1.8;
+const X_SIG = -4.5;                    // signal de protection (carré), à gauche de la voie
 const f = (x: number) => (x <= 0 ? 0 : R - Math.sqrt(R * R - x * x));
 const XC = Math.sqrt(2 * R * G - G * G);
 const lisse = (u: number) => u * u * (3 - 2 * u);
@@ -32,7 +34,8 @@ const smax = (a: number, b: number, e = 0.03) => (a + b + Math.sqrt((a - b) ** 2
 const smin = (a: number, b: number, e = 0.01) => (a + b - Math.sqrt((a - b) ** 2 + e * e)) / 2;
 const hw = (x: number) => 0.006 + 0.029 * Math.min(1, Math.max(0, x) / 2.2);  // demi-champignon de la lame
 const off = (x: number) => 0.036 + hw(x);
-const dOuv = (x: number) => OUV * Math.pow(Math.max(0, 1 - x / LB), 1.5);
+// Aiguille à talon articulé (pattes d’articulation) : la lame pivote tout entière autour du talon.
+const dOuv = (x: number) => OUV * Math.max(0, 1 - x / LB);
 /** Axe de la lame gauche (droite, voie directe) et de la lame droite (courbe, voie déviée). */
 const latG = (x: number, s: number) => G / 2 + f(x) - smax(f(x), off(x)) - s * dOuv(x);
 const latD = (x: number, s: number) => -G / 2 + smax(f(x), off(x)) + (1 - s) * dOuv(x);
@@ -116,13 +119,20 @@ export interface Rappels {
   message: (t: string | null, grave?: boolean) => void;
   occupe: (b: boolean) => void;
   vue?: (v: Vue) => void;
+  signal?: (ouvert: boolean) => void;
+  train?: (b: boolean) => void;
+  deraille?: (b: boolean) => void;
 }
 
 export interface SceneAPI {
   configurer: (c: Config) => void;
   manoeuvrer: (aLaMain?: boolean) => void;
   verrou: () => void;
-  passer: (p: Passage) => void;
+  jouerTrain: (p: Passage | 'sous-train') => void;
+  vitesseTrain: (kmh: number) => void;
+  enclenchement: (b: boolean) => void;
+  relever: () => void;
+  signal: () => void;
   boulon: (b: boolean) => void;
   reparer: () => void;
   surligner: (c: Composant | null) => void;
@@ -236,7 +246,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   sol.position.y = -0.33;
   sol.receiveShadow = true;
   scene.add(sol);
-  const ballast = bloc(XMIN - 2, XMAX + 2, -G / 2 - 1.9, G / 2 + 3.2, -0.33, -0.08, M.ballast);
+  const ballast = bloc(XMIN - 2, XMAX + 2, -G / 2 - 1.9, G / 2 + f(XMAX) + 2.4, -0.33, -0.08, M.ballast);
   ajouter(ballast, 'traverses');
   ballast.castShadow = false;
 
@@ -623,7 +633,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const W_TR = 1.15;
   const tubeTR = barre(0.022, M.acier);
   ajouter(tubeTR, 'renvoi');
-  for (let x = XMIN + 1.6; x < -0.3; x += 1.8) {
+  for (let x = X_POSTE + 1.6; x < -0.3; x += 1.8) {
     const p = new THREE.Group();
     p.add(bloc(x - 0.04, x + 0.04, LR(W_TR - 0.05), LR(W_TR + 0.05), -0.08, 0.1, M.fonte));
     const galet = cyl(0.025, 0.06, M.plaque, 12);
@@ -648,7 +658,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   renvoi.add(pivotRenvoi);
   ajouter(renvoi, 'renvoi');
   const levierI = new THREE.Group();
-  levierI.position.copy(V(XMIN + 0.7, LR(W_TR), 0));
+  levierI.position.copy(V(X_POSTE + 0.7, LR(W_TR), 0));
   const secteur = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 24, 1, false, -0.7, 1.4), M.fonte);
   secteur.rotation.x = Math.PI / 2;
   secteur.position.y = 0.1;
@@ -666,7 +676,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const W_F2 = 1.3;
   const fils = [W_F1, W_F2].map((w) => {
     const b = barre(0.004, M.plaque);
-    tendre(b, V(XMIN + 0.7, LR(w), 0.12), V(-0.45, LR(w), 0.12));
+    tendre(b, V(X_POSTE + 0.7, LR(w), 0.12), V(-0.45, LR(w), 0.12));
     ajouter(b, 'funiculaire');
     return b;
   });
@@ -674,7 +684,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const perles = [W_F1, W_F2].flatMap((w, i) => [0, 1, 2, 3, 4].map((k) => {
     const p = boite(0.06, 0.018, 0.018, i ? M.rouge : M.jaune);
     ajouter(p, 'funiculaire');
-    return { p, w, x0: XMIN + 1.3 + k * 1.7, sens: i ? -1 : 1 };
+    return { p, w, x0: X_POSTE + 1.3 + k * 1.7, sens: i ? -1 : 1 };
   }));
   const poulie = new THREE.Group();
   poulie.position.copy(V(-0.32, LR((W_F1 + W_F2) / 2), 0.12));
@@ -722,19 +732,43 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     }
     return { e, roues };
   };
-  const bogie = new THREE.Group();
-  const rouesBogie: THREE.Mesh[] = [];
-  for (const dx of [-1.25, 1.25]) {
+  // Train d’essai : un locotracteur et un wagon plat, quatre bogies, huit essieux.
+  const OFFSETS = [0, 2.5, 8.5, 11, 12.5, 15, 21, 23.5];      // distance de chaque essieu à la tête (m)
+  const BOGIES = [[0, 1], [2, 3], [4, 5], [6, 7]];
+  const VEHICULES = [[0, 1], [2, 3]];
+  const essieux = OFFSETS.map(() => {
     const { e, roues } = fabriquerEssieu();
-    e.position.x = dx;
-    bogie.add(e);
-    rouesBogie.push(...roues);
-  }
-  const chassis = boite(3.4, 0.3, G + 0.6, M.chassis);
-  chassis.position.y = 1.05;
-  bogie.add(chassis);
-  bogie.visible = false;
-  ajouter(bogie, 'essieu');
+    ajouter(e, 'essieu');
+    return { e, roues };
+  });
+  const chassisBogies = BOGIES.map(() => {
+    const b = boite(3.4, 0.22, G + 0.45, M.fonte);
+    ajouter(b, 'essieu');
+    return b;
+  });
+  const caisseM = (c: string) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.3, roughness: 0.5, transparent: true, opacity: 0.82 });
+  const vehicules = VEHICULES.map((_, k) => {
+    const g = new THREE.Group();
+    const longueur = 12.4;
+    const plancher = boite(longueur, 0.22, 2.6, caisseM(k ? '#7a6a4f' : '#1f5e88'));
+    plancher.position.y = 1.28;
+    g.add(plancher);
+    if (k === 0) {
+      const cabine = boite(3.0, 1.7, 2.5, caisseM('#2f78a8'));
+      cabine.position.set(4.2, 2.25, 0);
+      const capotL = boite(6.5, 1.1, 1.9, caisseM('#1f5e88'));
+      capotL.position.set(-1.0, 1.95, 0);
+      g.add(cabine, capotL);
+    } else {
+      for (const z of [-1.25, 1.25]) {
+        const ridelle = boite(longueur, 0.35, 0.06, caisseM('#8d7b5a'));
+        ridelle.position.set(0, 1.55, z);
+        g.add(ridelle);
+      }
+    }
+    ajouter(g, 'essieu');
+    return g;
+  });
   // Coupe : profil des deux roues (bandage et boudin) posé dans le plan de coupe.
   const essieuCoupe = new THREE.Group();
   const profilsRoues = [1, -1].map((sigma) => {
@@ -795,8 +829,70 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     scene.add(g);
     return g;
   };
+  // Liserés sur le champignon des rails que suivent les roues : on voit la direction de la pointe au cœur.
+  const liseres = { D: [] as THREE.Mesh[], V: [] as THREE.Mesh[] };
+  const mLisere = new THREE.MeshBasicMaterial({ color: '#52d273', transparent: true, opacity: 0.9, depthWrite: false });
+  const profilLisere = (): Pt[] => [[-0.02, YR + 0.002], [0.02, YR + 0.002], [0.02, YR + 0.005], [-0.02, YR + 0.005]];
+  const lisere = (route: 'D' | 'V', x0: number, x1: number, lat: (x: number) => number) => {
+    const b = balayer(Math.max(6, Math.ceil((x1 - x0) / 0.4)), x0, x1, lat, profilLisere);
+    const m = new THREE.Mesh(b.geo, mLisere);
+    m.renderOrder = 3;
+    m.userData.maj = b.maj;
+    scene.add(m);
+    liseres[route].push(m);
+  };
+  lisere('D', -6, XMAX - 0.5, () => -G / 2);
+  lisere('D', -6, 0, () => G / 2);
+  lisere('D', 0, LB, (x) => latG(x, meca.s) - hw(x) * 0);
+  lisere('D', LB, XMAX - 0.5, () => G / 2);
+  lisere('V', -6, XMAX - 0.5, (x) => G / 2 + f(x));
+  lisere('V', -6, 0, () => -G / 2);
+  lisere('V', 0, LB, (x) => latD(x, meca.s));
+  lisere('V', LB, XMAX - 0.5, (x) => -G / 2 + f(x));
   const rubanDirect = ruban(() => 0);
   const rubanDevie = ruban(f);
+
+  // ---------------------------------------------------------------- Signal, toc, serrure S
+  const sig = new THREE.Group();
+  sig.position.copy(V(X_SIG, G / 2 + 1.15, 0));
+  const mat2 = cyl(0.05, 3.3, M.fonte, 10);
+  mat2.position.y = 1.65;
+  const ecran = boite(0.1, 1.15, 0.5, mat('#121516', 0.2, 0.7));
+  ecran.position.set(0, 3.35, 0);
+  const cadre = boite(0.08, 1.3, 0.62, mat('#e9ecea', 0.1, 0.6));
+  cadre.position.set(0.02, 3.35, 0);
+  sig.add(mat2, cadre, ecran);
+  const feu = (y: number, z: number, c: string) => {
+    const m = new THREE.MeshStandardMaterial({ color: '#2a2f30', emissive: '#000000', roughness: 0.35 });
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), m);
+    l.position.set(-0.06, 3.35 + y, z);
+    l.userData.couleur = c;
+    sig.add(l);
+    return l;
+  };
+  const feux = { r1: feu(0.42, 0, '#ff3b30'), j1: feu(0.16, -0.14, '#ffc81e'), j2: feu(0.16, 0.14, '#ffc81e'), v: feu(-0.1, 0, '#3ddc68'), r2: feu(-0.38, 0, '#ff3b30') };
+  ajouter(sig, 'signal');
+  const allumer = (l: THREE.Mesh, on: boolean) => {
+    const m = l.material as THREE.MeshStandardMaterial;
+    m.color.set(on ? l.userData.couleur : '#2a2f30');
+    m.emissive.set(on ? l.userData.couleur : '#000000');
+    m.emissiveIntensity = on ? 2.2 : 0;
+  };
+  // Toc : au pied du levier, au poste (levier I ou levier de la transmission funiculaire)
+  const toc = boite(0.14, 0.06, 0.07, M.rouge);
+  ajouter(toc, 'toc');
+  // Serrure S : sur le socle du levier à pied d’œuvre ; la clé disparaît quand elle est prisonnière au poste.
+  const serrure = new THREE.Group();
+  serrure.add(boite(0.12, 0.12, 0.07, M.jaune));
+  const cle = cyl(0.012, 0.09, M.plaque, 8);
+  cle.rotation.z = Math.PI / 2;
+  cle.position.set(-0.08, 0, 0);
+  serrure.add(cle);
+  ajouter(serrure, 'serrure');
+  // Voyant « commande coupée » sur le moteur
+  const voyantMoteur = lampe();
+  voyantMoteur.scale.setScalar(1.6);
+  ajouter(voyantMoteur, 'moteur');
 
   // ---------------------------------------------------------------- Flèches : sens de déplacement des lames
   const fleches = [0, 1].map(() => {
@@ -840,11 +936,12 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   repere('moteur', () => V(xM(), LR(1.32), 0.6));
   repere('levier-l', () => V(xM(), LR(1.4), 1.15));
   repere('saxby', () => V(xM(), LR(1.4), 1.15));
-  repere('levier-i', () => V(XMIN + 0.7, LR(W_TR), 1.45));
-  repere('funiculaire', () => V(XMIN + 0.7, LR(W_TR), 1.45));
+  repere('levier-i', () => V(X_POSTE + 0.7, LR(W_TR), 1.45));
+  repere('funiculaire', () => V(X_POSTE + 0.7, LR(W_TR), 1.45));
   repere('renvoi', () => V(xM(), LR(W_TR), 0.35));
   repere('attaque', () => V(X_T1, LR(0.68), 0.45));
   repere('verrou1960', () => V(X_VCC - 0.25, LR(1.25), 0.95));
+  repere('signal', () => V(X_SIG, G / 2 + 1.15, 4.3));
 
   // ---------------------------------------------------------------- Étiquettes
   const calque = document.createElement('div');
@@ -887,6 +984,14 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       `lame lame-${x}`,
     );
   }
+  etiquette(() => V(X_SIG, G / 2 + 1.15, 4.15), () => (signalOuvert ? (analyse().appliquee === 'D' ? 'Signal ouvert — R30 (déviée)' : 'Signal ouvert — voie libre') : 'Carré fermé'), 'signal');
+  etiquette(() => {
+    const t = enclenchementDe(cfg).type;
+    return t === 'toc' ? V(X_POSTE + 0.7, LR(W_TR), 1.75) : t === 'serrure' ? V(xM(), LR(1.4), 1.35) : V(xM(), LR(1.32), 0.8);
+  }, () => {
+    const t = enclenchementDe(cfg).type;
+    return t === 'toc' ? '🔒 toc engagé' : t === 'serrure' ? '🔒 serrure S — clé au poste' : '🔒 commande coupée';
+  }, 'verrouille', () => signalOuvert || (enclenchement && !!train));
   // Direction donnée, écrite juste après la pointe (visible en vue rapprochée).
   etiquette(() => V(3.4, analyse().appliquee === 'D' ? f(3.4) : 0, 0.5), () => {
     const a = analyse();
@@ -1009,15 +1114,19 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     barreMot.position.copy(V(0, LR(wb + 0.18), 0.06));
     cames.rotation.x = cmdOrg * 2.2;
     manivelle.rotation.y = cmdOrg * 40;
+    // Leviers à pied d’œuvre : ils basculent le long de la voie, d’un côté à l’autre.
     levierL.position.x = xo;
-    brasL.rotation.x = -1.15 + 2.3 * cmdOrg;
-    tendre(manetonL, V(xo, LR(wb), YT), V(xo, LR(1.4) + Math.sin(-1.15 + 2.3 * cmdOrg) * 0.12, 0.2));
+    const aL = 1.0 - 2.0 * cmdOrg;
+    brasL.rotation.set(0, 0, aL);
+    tendre(manetonL, V(xo, LR(wb), YT), V(xo + 0.14 * Math.sin(aL), LR(1.4), 0.24 - 0.14 * Math.cos(aL)));
     saxby.position.x = xo;
-    brasS.rotation.x = -1.0 + 2.0 * cmdOrg;
-    tendre(ressortS, V(xo, LR(1.62), 0.02), V(xo, LR(1.4) + Math.sin(-1.0 + 2.0 * cmdOrg) * 0.35, 0.2 + Math.cos(-1.0 + 2.0 * cmdOrg) * 0.35));
+    const aS = 0.9 - 1.8 * cmdOrg;
+    brasS.rotation.set(0, 0, aS);
+    // Ressort entre le socle et le levier : comprimé à mi-course, il pousse vers les fins de course.
+    tendre(ressortS, V(xo, LR(1.4) - 0.09, 0.06), V(xo - 0.32 * Math.sin(aS), LR(1.4) - 0.09, 0.2 + 0.32 * Math.cos(aS)));
     // Transmission rigide : les tubes glissent le long de la voie ; le renvoi tourne.
     const dx = cmdOrg * 0.25;
-    tendre(tubeTR, V(XMIN + 0.9 + dx, LR(W_TR), 0.12), V(xo - 0.28 + dx, LR(W_TR), 0.12));
+    tendre(tubeTR, V(X_POSTE + 0.9 + dx, LR(W_TR), 0.12), V(xo - 0.28 + dx, LR(W_TR), 0.12));
     renvoi.position.copy(V(xo, LR(W_TR), 0.12));
     renvoi.rotation.y = 0.45 - cmdOrg * 0.9;
     brasI.rotation.z = -0.6 + cmdOrg * 1.2;
@@ -1038,6 +1147,20 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     // Ruban de l’itinéraire
     const couleur = a.controle === true ? '#52d273' : '#f3c33c';
     for (const r of [rubanDirect, rubanDevie]) for (const m of r.userData.mats as THREE.MeshBasicMaterial[]) m.color.set(couleur);
+    // Signal et enclenchements
+    const encl = signalOuvert || (enclenchement && !!train);
+    const ouvertDevie = signalOuvert && a.appliquee === 'D';
+    allumer(feux.r1, !signalOuvert);
+    allumer(feux.r2, !signalOuvert);
+    allumer(feux.v, signalOuvert && !ouvertDevie);
+    allumer(feux.j1, ouvertDevie);
+    allumer(feux.j2, ouvertDevie);
+    toc.position.copy(V(X_POSTE + 0.7 + (encl ? 0.12 : 0.32), LR(W_TR) - 0.06, 0.05));
+    serrure.position.copy(V(xM() + 0.2, LR(1.4) - 0.12, 0.1));
+    cle.visible = !encl;
+    voyantMoteur.position.copy(V(xM() + 0.2, LR(1.2), 0.36));
+    lampeEtat(voyantMoteur, encl, '#ff3b30');
+
     // Pendant la translation : une flèche au-dessus de chaque lame, dans le sens du mouvement.
     const translation = !!file && !!file[iPhase]?.effets.s;
     const versDeviee = translation && file![iPhase].effets.s![1] > file![iPhase].effets.s![0];
@@ -1049,6 +1172,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       g.rotation.set(-Math.PI / 2, 0, 0);          // la flèche pointe vers −z = +lat (gauche)
       if (versDeviee) g.rotation.set(Math.PI / 2, 0, 0);
     });
+    mLisere.color.set(couleur);
+    for (const m of [liseres.D[2], liseres.V[2]]) m.userData.maj();
+    liseres.D.forEach((m) => { m.visible = a.appliquee === 'G' && !file; });
+    liseres.V.forEach((m) => { m.visible = a.appliquee === 'D' && !file; });
     rubanDirect.visible = a.appliquee === 'G' && !file;
     rubanDevie.visible = a.appliquee === 'D' && !file;
 
@@ -1073,14 +1200,20 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     if (c.verrou === 'attaque1950') { meca.calG = meca.s ? 1 : 0; meca.calD = meca.s ? 0 : 1; }
     file = null;
     passage = null;
-    bogie.visible = false;
+    train = null;
+    trainDeraille = false;
+    signalOuvert = false;
+    signalAuto = false;
+    rappels.signal?.(false);
+    rappels.train?.(false);
+    rappels.deraille?.(false);
     const p = presents(c);
     for (const [k, objs] of Object.entries(objets)) {
       const vis = p.has(k as Composant);
       for (const o of objs) o.visible = vis;
     }
     boulon.visible = boulonPose;
-    bogie.visible = false;
+    cacherTrain();
     essieuCoupe.visible = coupe;
     for (const r of reperes) r.s.visible = p.has(r.c) && !(r.c === 'renvoi' && c.commande !== 'levier-i');
     // Sur un VCC, les tringles d’écartement restent ; la 1re est remplacée par la spéciale pour le verrou 1960.
@@ -1159,7 +1292,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         else voler(new THREE.Vector3(X_T1 - 1.4, 1.2, 1.6), new THREE.Vector3(X_T1, 0.05, 0));
         break;
       case 'commande':
-        if (cfg.commande === 'levier-i' || cfg.commande === 'funiculaire') voler(new THREE.Vector3(-4.5, 2.2, z(LR(3.6))), new THREE.Vector3(-1.5, 0.15, z(LR(1.1))));
+        if (cfg.commande === 'levier-i' || cfg.commande === 'funiculaire') voler(new THREE.Vector3(-4.2, 3.4, z(LR(7))), new THREE.Vector3(-3.6, 0.2, z(LR(1.1))));
         else voler(new THREE.Vector3(xo - 1.3, 1.25, z(LR(2.6))), new THREE.Vector3(xo, 0.18, z(LR(1.25))));
         break;
       case 'controleur':
@@ -1229,85 +1362,337 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
 
   const occupe = () => !!file || !!passage;
   const manoeuvrer = (aLaMain = false) => {
-    if (occupe()) return;
+    if (file) return;
+    if (passage && train) {
+      if (enclenchement) {
+        train.refus = true;
+        return rappels.message(`Commande refusée : le train approche ou occupe la zone de l’aiguille. L’enclenchement d’approche et de transit la tient immobile jusqu’à ce que le dernier essieu ait dégagé la zone. (${enclenchementDe(cfg).nom})`, true);
+      }
+    } else if (passage) return;
+    if (signalOuvert) return rappels.message(enclenchementDe(cfg).refus, true);
     if (boulonPose) return rappels.message('Boulon de calage posé : l’aiguille est immobilisée. Retirez-le avant toute manœuvre.', true);
     if (meca.avarie) return rappels.message('Aiguille talonnée : verrou et tringlerie endommagés. Elle reste en dérangement jusqu’à la remise en état par l’agent d’entretien.', true);
     if (cfg.verrou === 'tringle1960' && meca.lang > 0.02) return rappels.message('Verrou de tringle lancé : la languette tient la tringle spéciale. Retirez d’abord le verrou (touchez le verrou ou son levier rouge).', true);
-    if (camera.position.distanceTo(controls.target) > 7 && !coupe) {
+    if (!passage && camera.position.distanceTo(controls.target) > 7 && !coupe) {
       definirCoupe(false);
       voler(new THREE.Vector3(-2.2, 2.6, 3.2), new THREE.Vector3(1.6, 0, -0.2));
       rappels.vue?.('pointe');
     }
     rappels.message(aLaMain ? 'Manœuvre à la main : la manivelle entraîne le mécanisme. Après manœuvre, s’assurer que l’aiguille a obéi et qu’elle colle (S6A art. 210).' : null);
     manivelle.visible = aLaMain && cfg.commande === 'moteur';
+    if (passage) rappels.message('Enclenchement hors service : l’aiguille se manœuvre sous le train !', true);
     jouer(sequence(cfg, meca, aLaMain), () => { manivelle.visible = false; });
   };
   const actionVerrou = () => {
     if (occupe() || cfg.verrou !== 'tringle1960') return;
+    if (signalOuvert && meca.lang > 0.5) return rappels.message('Verrou enclenché : le signal qui protège l’aiguille est ouvert. Refermez d’abord le signal.', true);
     if (meca.lang < 0.5 && meca.s > 0.01 && meca.s < 0.99) return rappels.message('L’aiguille n’est pas en fin de course : la languette ne trouve pas l’encoche.', true);
     rappels.message(null);
     jouer(sequenceVerrou(meca));
   };
 
-  const passer = (p: Passage) => {
-    if (occupe()) return;
+  // ---------------------------------------------------------------- Signal de protection
+  let signalOuvert = false;
+  let signalAuto = false;
+  const fermerSignalAuto = () => {
+    if (signalAuto) { signalOuvert = false; signalAuto = false; rappels.signal?.(false); poser(); }
+  };
+  const basculerSignal = () => {
+    if (file || passage) return;
+    if (signalOuvert) {
+      signalOuvert = false;
+      rappels.message('Signal fermé : l’aiguille est libérée, on peut la manœuvrer.');
+    } else {
+      const refus = signalOuvrable(cfg, meca, boulonPose);
+      if (refus) return rappels.message(refus, true);
+      signalOuvert = true;
+      const e = enclenchementDe(cfg);
+      rappels.message(`Signal ouvert : l’aiguille est enclenchée (${e.nom.toLowerCase()}). ${e.texte}`);
+    }
+    rappels.signal?.(signalOuvert);
+    poser();
+  };
+
+  // ---------------------------------------------------------------- Circulation du train
+  let kmh = 30;
+  let enclenchement = true;
+  const X_DEC = 0.6;                       // là où le boudin rencontre les lames
+  const ZONE: [number, number] = [-0.3, LB + 1.2];
+  type Branche = 'D' | 'V' | 'X';
+  interface Train {
+    sens: 1 | -1;
+    tete: number;
+    v: number;
+    branches: (Branche | null)[];
+    deraille: number[];                    // progression du déraillement par véhicule (−1 : non)
+    cote: number[];
+    mode: Passage | 'sous-train';
+    force: boolean;
+    retour: number;
+    sBase: number | null;
+    decolle: boolean;
+    manoeuvreDemandee: boolean;
+    refus: boolean;
+    t: number;
+  }
+  let train: Train | null = null;
+  let trainDeraille = false;
+  const cacherTrain = () => {
+    for (const { e } of essieux) e.visible = false;
+    for (const b of chassisBogies) b.visible = false;
+    for (const v of vehicules) v.visible = false;
+  };
+  const latBranche = (b: Branche | null, x: number) => (b === 'V' && x > 0 ? f(x) : 0);
+  const verrouilleNow = () => analyse().vitessePointe.startsWith('Verrouillée');
+  const finTrain = (msg: string, grave = false) => {
+    passage = null;
+    rappels.train?.(false);
+    if (msg) rappels.message(msg, grave);
+    poser();
+    signaler();
+  };
+
+  const placerTrain = (tr: Train, dt: number) => {
+    const pos = OFFSETS.map((o, i) => {
+      const x = tr.tete - tr.sens * o;
+      return { x, l: latBranche(tr.branches[i], x) };
+    });
+    const vehOf = (i: number) => (i < 4 ? 0 : 1);
+    pos.forEach((p, i) => {
+      const { e, roues } = essieux[i];
+      const d = tr.deraille[vehOf(i)];
+      const k = d < 0 ? 0 : lisse(Math.min(1, d));
+      const l = p.l + k * 0.35 * tr.cote[vehOf(i)];
+      e.visible = p.x > XMIN && p.x < XMAX;
+      e.position.copy(V(p.x, l, -0.24 * k));
+      const b = tr.branches[i];
+      e.rotation.set(0, b === 'V' && p.x > 0 ? Math.atan(p.x / Math.sqrt(R * R - p.x * p.x)) : 0, k * 0.12 * tr.cote[vehOf(i)]);
+      roues.forEach((r) => { r.rotation.y += (tr.sens * tr.v * dt) / 0.45; });
+      p.l = l;
+    });
+    const centres = BOGIES.map(([a, b]) => ({ x: (pos[a].x + pos[b].x) / 2, l: (pos[a].l + pos[b].l) / 2, dx: pos[a].x - pos[b].x, dl: pos[a].l - pos[b].l }));
+    centres.forEach((c, i) => {
+      const m = chassisBogies[i];
+      const d = tr.deraille[i < 2 ? 0 : 1];
+      const k = d < 0 ? 0 : lisse(Math.min(1, d));
+      m.visible = c.x > XMIN && c.x < XMAX;
+      m.position.copy(V(c.x, c.l, YR + 0.62 - 0.24 * k));
+      m.rotation.set(0, Math.atan2(c.dl * Math.sign(c.dx || 1), Math.abs(c.dx) || 1), 0);
+    });
+    VEHICULES.forEach(([a, b], k) => {
+      const g = vehicules[k];
+      const ca = centres[a];
+      const cb = centres[b];
+      const x = (ca.x + cb.x) / 2;
+      const l = (ca.l + cb.l) / 2;
+      const dx = ca.x - cb.x;
+      const dl = ca.l - cb.l;
+      const d = tr.deraille[k];
+      const kd = d < 0 ? 0 : lisse(Math.min(1, d));
+      g.visible = x > XMIN - 4 && x < XMAX + 4;
+      g.position.copy(V(x, l, -0.24 * kd));
+      g.rotation.set(kd * 0.14 * tr.cote[k], Math.atan2(dl * Math.sign(dx), Math.abs(dx)) + kd * 0.06 * tr.cote[k], 0, 'YXZ');
+      // Locotracteur : cabine en tête dans le sens de marche
+      if (k === 0) g.scale.x = tr.sens;
+    });
+    return pos;
+  };
+
+  const jouerTrain = (p: Passage | 'sous-train') => {
+    if (file || passage) return;
     const a = analyse();
-    if (!a.appliquee) return rappels.message('Aiguille entrebâillée : aucun essieu ne doit s’y engager.', true);
+    if (!a.appliquee) return rappels.message('Aiguille entrebâillée : aucun train ne doit s’y engager.', true);
+    if (trainDeraille) relever();
     rappels.message(null);
     const devie = a.appliquee === 'D';
-    const brancheDeviee = p === 'talonnage' ? !devie : devie;
-    const enTalon = p !== 'pointe';
-    const zl = (x: number) => (brancheDeviee ? f(x) : 0);
-    let x = enTalon ? XMAX - 1 : XMIN + 1;
-    const v = 5.5;
-    bogie.visible = true;
-    rappels.occupe(true);
-    let force = false;
-    const sDepart = meca.s;
-    let retour = 0;
-    passage = (dt) => {
-      const pas = v * dt * vitesse;
-      x += (enTalon ? -1 : 1) * pas;
-      bogie.position.copy(V(x, zl(x), 0));
-      bogie.rotation.y = Math.atan2(zl(x + 0.5) - zl(x - 0.5), 1);
-      rouesBogie.forEach((r) => { r.rotation.y += (enTalon ? -1 : 1) * pas / 0.45; });
-      if (p === 'talonnage' && x < LB + 1.25 && !force) {
-        force = true;
-        const msg = cfg.talon === 'TNR'
-          ? 'Talonnage d’une aiguille TNR : le levier reste immobilisé, la tringle élastique tubulaire se comprime et laisse basculer l’aiguille sous le train. Elle reprendra sa position.'
-          : cfg.talon === 'TR'
-            ? 'Talonnage d’une aiguille TR : le levier Saxby et l’aiguille basculent sous le train et RESTENT dans cette position.'
-            : `TALONNAGE d’une aiguille non talonnable${cfg.verrou === 'vcc' ? ' verrouillée par VCC' : cfg.verrou === 'tringle1960' ? ' tenue par un verrou de tringle' : ''} : les roues forcent les lames, verrou et tringlerie sont endommagés. Dérangement — arrêter et retenir les circulations, examen, boulon de calage, franchissement au pas (S6A art. 218 a).`;
-        rappels.message(msg, cfg.talon === 'non');
+    const sens: 1 | -1 = p === 'pointe' || p === 'sous-train' ? 1 : -1;
+    const b0: Branche | null = sens === 1 ? null : (p === 'talonnage' ? !devie : devie) ? 'V' : 'D';
+    const tr: Train = {
+      sens, tete: sens === 1 ? -12 : 24, v: (kmh / 3.6) * 0.45,
+      branches: OFFSETS.map(() => b0), deraille: [-1, -1], cote: [1, 1],
+      mode: p, force: false, retour: 0, sBase: null, decolle: false, manoeuvreDemandee: false, refus: false, t: 0,
+    };
+    train = tr;
+    trainDeraille = false;
+    rappels.train?.(true);
+    if (enclenchement && sens === 1 && !signalOuvert && !signalOuvrable(cfg, meca, boulonPose)) {
+      signalOuvert = true;
+      signalAuto = true;
+      rappels.signal?.(true);
+      poser();
+    }
+    definirCoupe(false);
+    voler(new THREE.Vector3(-3.5, 3.6, 7.5), new THREE.Vector3(3.5, 0.3, -0.8));
+    rappels.vue?.('pointe');
+    if (p === 'talonnage') {
+      rappels.message(`Le train arrive EN TALON par la voie ${b0 === 'V' ? 'déviée' : 'directe'}, alors que l’aiguille donne l’autre voie : talonnage.`);
+    } else if (p === 'sous-train') {
+      rappels.message(enclenchement
+        ? 'Le train s’engage en pointe. On va tenter de manœuvrer l’aiguille sous le train — l’enclenchement est en service.'
+        : 'Le train s’engage en pointe. On va manœuvrer l’aiguille sous le train — enclenchement HORS SERVICE.');
+    }
+    passage = (dt) => avancerTrain(tr, dt);
+  };
+
+  const avancerTrain = (tr: Train, dtBrut: number): boolean => {
+    const dt = dtBrut * vitesse;
+    tr.t += dt;
+    const derailleQuelque = tr.deraille.some((d) => d >= 0);
+    if (derailleQuelque) {
+      tr.v = Math.max(0, tr.v - 6 * dt);
+      tr.deraille = tr.deraille.map((d) => (d >= 0 ? Math.min(1, d + dt * 1.4) : d));
+    }
+    tr.tete += tr.sens * tr.v * dt;
+    const pos = OFFSETS.map((o) => tr.tete - tr.sens * o);
+    if (tr.sens === 1 && signalOuvert && tr.tete > X_SIG + 0.5) {
+      // Fermeture automatique du signal au passage du train ; l’enclenchement de transit reste.
+      signalOuvert = false;
+      signalAuto = false;
+      rappels.signal?.(false);
+      poser();
+    }
+
+    // En pointe : chaque essieu prend la direction que donnent les lames quand son boudin les atteint.
+    if (tr.sens === 1) {
+      pos.forEach((x, i) => {
+        if (tr.branches[i] !== null || x < X_DEC) return;
+        tr.branches[i] = meca.s < 0.08 ? 'D' : meca.s > 0.92 ? 'V' : 'X';
+        const k = i < 4 ? 0 : 1;
+        if (tr.branches[i] === 'X' && tr.deraille[k] < 0) {
+          tr.deraille[k] = 0;
+          tr.cote[k] = meca.s > 0.5 ? 1 : -1;
+          tr.branches[i] = meca.s > 0.5 ? 'V' : 'D';
+          rappels.message(tr.decolle
+            ? `DÉRAILLEMENT. À ${kmh} km/h, sans verrou, les vibrations ont fait décoller la lame appliquée : le boudin s’est engagé entre la lame et la contre-aiguille (il a « pris la pointe »). C’est pourquoi une aiguille prise en pointe à plus de 40 km/h doit être verrouillée (livret § 32.1). Illustration simplifiée.`
+            : 'DÉRAILLEMENT. Les lames étaient entre deux positions quand l’essieu les a abordées : le boudin a « pris la pointe ». Il fallait que l’aiguille soit immobilisée dès l’approche du train (enclenchement d’approche et de transit).', true);
+        }
+      });
+      // Essieux d’un même bogie, ou bogies d’un même véhicule, sur deux voies : le véhicule déraille.
+      BOGIES.forEach(([a, b], ib) => {
+        const k = ib < 2 ? 0 : 1;
+        if (tr.deraille[k] >= 0) return;
+        const ba = tr.branches[a];
+        const bb = tr.branches[b];
+        if (ba && bb && ba !== bb && Math.abs(latBranche(ba, pos[a]) - latBranche(bb, pos[b])) > 0.05) {
+          tr.deraille[k] = 0;
+          tr.cote[k] = 1;
+          rappels.message('DÉRAILLEMENT. L’aiguille a changé de position sous le train : les essieux d’un même bogie sont partis sur deux voies différentes (prise en écharpe). L’enclenchement de transit, qui immobilise l’aiguille tant que sa zone est occupée, empêche exactement cela.', true);
+        }
+      });
+      VEHICULES.forEach(([ba, bb], k) => {
+        if (tr.deraille[k] >= 0) return;
+        const ea = BOGIES[ba][0];
+        const eb = BOGIES[bb][0];
+        const ra = tr.branches[ea];
+        const rb = tr.branches[eb];
+        if (ra && rb && ra !== rb && Math.abs(latBranche(ra, pos[ea]) - latBranche(rb, pos[eb])) > 0.25) {
+          tr.deraille[k] = 0;
+          tr.cote[k] = 1;
+          rappels.message('DÉRAILLEMENT. Les deux bogies du véhicule ont pris deux voies différentes : l’aiguille a été manœuvrée entre le passage du premier et du second bogie. L’enclenchement de transit l’aurait interdit.', true);
+        }
+      });
+      // Sans verrou, au-delà de 40 km/h : les lames vibrent ; la lame appliquée finit par décoller.
+      const surLames = pos.some((x) => x > -0.5 && x < LB);
+      if (surLames && !verrouilleNow() && !file && tr.deraille.every((d) => d < 0)) {
+        tr.sBase ??= meca.s;
+        const ampli = kmh > 40 ? 0.018 + (kmh - 40) / 4000 : 0.006;
+        let base = tr.sBase;
+        const x2 = pos[2];
+        if (kmh > 40 && x2 > X_DEC - 1.6 && x2 < X_DEC) {
+          if (!tr.decolle) rappels.message(`À ${kmh} km/h, l’aiguille non verrouillée vibre sous les essieux : la lame appliquée se décolle…`, true);
+          tr.decolle = true;
+        }
+        if (tr.decolle) base = tr.sBase + (0.5 - tr.sBase) * lisse(Math.min(1, (x2 - (X_DEC - 1.6)) / 1.4));
+        meca.s = Math.max(0, Math.min(1, base + ampli * Math.sin(tr.t * 47)));
+        poser();
+        signaler(false);
+      } else if (!surLames && tr.sBase !== null && !tr.decolle) {
+        meca.s = tr.sBase;
+        tr.sBase = null;
+        poser();
+        signaler(false);
       }
-      if (force && retour === 0) {
-        const cible = brancheDeviee ? 1 : 0;
-        const avancement = Math.max(0, Math.min(1, (LB + 1.25 - x) / LB));
-        meca.s = sDepart + (cible - sDepart) * lisse(Math.min(1, avancement * 2.5));
+      // Scénario « manœuvre sous le train » : quand le 1er bogie est passé, avant le 2e.
+      if (tr.mode === 'sous-train' && !tr.manoeuvreDemandee && pos[1] > X_DEC + 0.4) {
+        tr.manoeuvreDemandee = true;
+        manoeuvrer();
+      }
+    } else {
+      // En talon : les essieux suivent leur voie ; si les lames sont mal disposées, ils les forcent.
+      const b0 = tr.branches[0]!;
+      const cible = b0 === 'V' ? 1 : 0;
+      const dansZone = pos.some((x) => x > ZONE[0] && x < ZONE[1]);
+      if (dansZone && Math.abs(meca.s - cible) > 0.02 && tr.retour === 0) {
+        if (!tr.force) {
+          tr.force = true;
+          const msg = cfg.talon === 'TNR'
+            ? 'Le premier essieu talonne : sur une TNR, le levier reste immobilisé, la tringle élastique tubulaire se comprime et laisse basculer l’aiguille sous le train.'
+            : cfg.talon === 'TR'
+              ? 'Le premier essieu talonne : sur une TR, le levier Saxby et l’aiguille basculent avec le train.'
+              : `TALONNAGE d’une aiguille non talonnable${cfg.verrou === 'vcc' ? ' verrouillée par VCC' : cfg.verrou === 'tringle1960' ? ' tenue par un verrou de tringle' : ''} : les roues forcent les lames, verrou et tringlerie sont endommagés.`;
+          rappels.message(msg, cfg.talon === 'non');
+        }
+        meca.s += (cible - meca.s) * Math.min(1, dt * 9);
+        if (Math.abs(meca.s - cible) < 0.03) meca.s = cible;
         if (cfg.talon === 'TR') meca.cmd = meca.s;
         if (cfg.talon === 'non') meca.avarie = true;
         poser();
         signaler(false);
       }
-      // TNR : une fois l’essieu passé (côté pointe), le ressort ramène les lames.
-      if (force && cfg.talon === 'TNR' && x < -2.2) {
-        retour = Math.min(1, retour + dt * vitesse * 1.6);
-        meca.s = (brancheDeviee ? 1 : 0) + (meca.cmd - (brancheDeviee ? 1 : 0)) * lisse(retour);
+      // TNR : le dernier essieu passé, le ressort ramène l’aiguille.
+      const toutPasse = pos.every((x) => x < ZONE[0]);
+      if (tr.force && cfg.talon === 'TNR' && toutPasse && tr.retour < 1) {
+        tr.retour = Math.min(1, tr.retour + dt * 1.6);
+        meca.s = cible + (meca.cmd - cible) * lisse(tr.retour);
         poser();
         signaler(false);
       }
-      if ((enTalon && x < XMIN + 1) || (!enTalon && x > XMAX - 1)) {
-        if (force && cfg.talon === 'TNR' && retour < 1) return true;
-        bogie.visible = false;
-        passage = null;
-        rappels.occupe(false);
-        if (force && cfg.talon === 'TNR') { meca.s = meca.cmd; rappels.message('L’aiguille TNR a repris sa position : contrôle retrouvé.'); }
-        poser();
-        signaler();
-        return false;
+    }
+    placerTrain(tr, dt);
+
+    // Fin
+    if (tr.deraille.some((d) => d >= 0) && tr.v === 0 && tr.deraille.every((d) => d < 0 || d >= 1)) {
+      trainDeraille = true;
+      train = null;
+      fermerSignalAuto();
+      rappels.deraille?.(true);
+      finTrain('');
+      return false;
+    }
+    const sorti = tr.sens === 1 ? tr.tete > XMAX - 1 : tr.tete < XMIN + 1;
+    if (sorti && !(tr.force && cfg.talon === 'TNR' && tr.retour < 1)) {
+      if (tr.sBase !== null && !tr.decolle) meca.s = tr.sBase;
+      if (tr.force && cfg.talon === 'TR') { meca.s = Math.round(meca.s); meca.cmd = meca.s; }
+      if (tr.force && cfg.talon === 'TNR') meca.s = meca.cmd;
+      train = null;
+      fermerSignalAuto();
+      cacherTrain();
+      const a = analyse();
+      let msg = '';
+      if (tr.mode === 'talonnage' || tr.force) {
+        msg = cfg.talon === 'TNR'
+          ? 'Train passé. L’aiguille TNR a repris sa position d’origine : le ressort l’a ramenée, le levier n’a pas bougé. Contrôle retrouvé.'
+          : cfg.talon === 'TR'
+            ? `Train passé. L’aiguille TR est RESTÉE dans la position donnée par le train : elle est maintenant ${a.position}, et le levier a basculé avec elle.`
+            : 'Train passé, mais l’aiguille est en dérangement : verrou et tringlerie endommagés, plus de contrôle. Arrêter et retenir les circulations, examen, boulon de calage, franchissement au pas (S6A art. 218 a).';
+      } else if (tr.sens === 1) {
+        msg = `Passage en pointe à ${kmh} km/h : la lame appliquée a guidé les boudins vers la voie ${a.appliquee === 'D' ? 'déviée' : 'directe'}.${verrouilleNow() ? ' Aiguille verrouillée : elle n’a pas bougé.' : kmh <= 40 ? ' Sans verrou, mais à 40 km/h au plus.' : ''}`;
+      } else {
+        msg = 'Passage en talon, aiguille bien disposée : les roues ont suivi la continuité préétablie.';
       }
-      return true;
-    };
+      if (tr.refus) msg = `La commande donnée sous le train a été refusée (enclenchement) : l’aiguille n’a pas bougé. ${msg}`;
+      finTrain(msg, cfg.talon === 'non' && tr.force);
+      return false;
+    }
+    return true;
+  };
+
+  const relever = () => {
+    trainDeraille = false;
+    train = null;
+    cacherTrain();
+    rappels.deraille?.(false);
+    rappels.message(null);
   };
 
   // ---------------------------------------------------------------- Pointeur : toucher = agir
@@ -1338,6 +1723,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const act = ACTION[c];
     if (act === 'manoeuvrer') manoeuvrer();
     else if (act === 'verrou') actionVerrou();
+    else if (act === 'signal') basculerSignal();
   };
   renderer.domElement.addEventListener('pointerdown', bas);
   renderer.domElement.addEventListener('pointerup', haut);
@@ -1416,7 +1802,11 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     configurer,
     manoeuvrer,
     verrou: actionVerrou,
-    passer,
+    jouerTrain,
+    vitesseTrain: (v) => { kmh = v; },
+    enclenchement: (b) => { enclenchement = b; },
+    relever,
+    signal: () => basculerSignal(),
     boulon: (b) => { boulonPose = b; boulon.visible = b; poser(); },
     reparer: () => {
       if (occupe()) return;

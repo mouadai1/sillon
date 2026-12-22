@@ -59,8 +59,17 @@ double touche, la vue « écorché » rend les capots transparents et la vue
 boudin dans l’ornière. Après chaque manœuvre, l’état est lu comme sur le
 terrain : position (à gauche / à droite, livret § 32.1), lame appliquée,
 ouverture en mm à la 1re tringle, ce qui tient l’aiguille, contacts établis,
-vitesse admise en pointe. Passages d’essieu en pointe, en talon, talonnage ;
-boulon de calage ; remise en état.
+vitesse admise en pointe. Les lames pivotent autour du talon articulé et la
+file de roulement de l’itinéraire donné est surlignée de la pointe au cœur.
+
+Un train (locotracteur et wagon, huit essieux) se joue en pointe, en talon, en
+talonnage (non talonnable, TNR, TR) et à 30–160 km/h : sans verrou au-delà de
+40 km/h, la lame décolle et le train déraille (illustration du livret § 32.1).
+Un signal de protection s’ouvre seulement si l’aiguille est contrôlée et
+l’enclenche : toc au poste mécanique, serrure S à pied d’œuvre, coupure
+électrique sur moteur. Enclenchement d’approche et de transit au choix : hors
+service, une manœuvre sous le train fait dérailler. Boulon de calage, remise en
+état, relevage.
 
 ## Ce que le moteur applique
 
