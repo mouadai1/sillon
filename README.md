@@ -75,6 +75,17 @@ glissement, butées et crapauds de butée, entretoises de talon, tringles à
 chapes et pattes d’écartement, selles et tire-fonds, contre-rails avec
 supports et entretoises de liaison, lacunes du cœur.
 
+**Traversées en 3D** — même vue, sélecteur Branchement / Traversée / TJS /
+TJD. Traversée oblique : deux cœurs de croisement aux angles aigus (pointe,
+pattes de lièvre, lacune, contre-rails sur supports et entretoises de liaison)
+et deux cœurs de traversée aux angles obtus (pointes, contre-rails coudés,
+lacune, crapauds de butée à la place d’entretoises, pour l’isolement). TJS :
+une jonction et ses deux aiguillages, VCC sur chaque aiguille (verrou J sur
+l’aiguille intérieure). TJD : deux jonctions, une manœuvre par demi-TJD, VCC
+sur les aiguilles extérieures, intérieures reliées. Boutons d’itinéraire (A→A,
+A→B, B→A, B→B), liseré des itinéraires établis, train sur A ou sur B, et
+talonnage si un côté est mal disposé. Lien direct : `#aiguillage-3d/tjd`.
+
 Un train (locotracteur et wagon, huit essieux) se joue en pointe, en talon, en
 talonnage (non talonnable, TNR, TR) et à 30–160 km/h : sans verrou au-delà de
 40 km/h, la lame décolle et le train déraille (illustration du livret § 32.1).

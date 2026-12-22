@@ -10,6 +10,9 @@
 .adv-menu{background:#0a1719e6;backdrop-filter:blur(6px);font-weight:700;min-height:42px}
 .adv-titre{display:flex;flex-direction:column;background:#0a1719cc;backdrop-filter:blur(6px);border:1px solid var(--trait);border-radius:10px;padding:5px 12px;line-height:1.25}
 .adv-titre span{font-size:12px;color:var(--doux)}
+.adv-appareils{display:flex;background:#0a1719cc;backdrop-filter:blur(6px);border:1px solid var(--trait);border-radius:10px;padding:3px;gap:2px}
+.adv-appareils button{background:none;border:0;color:var(--doux);font:inherit;font-size:13px;padding:5px 10px;border-radius:7px;cursor:pointer}
+.adv-appareils button.actif{background:#2b6f62;color:#fff}
 .adv-etat{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;justify-content:flex-end;pointer-events:none}
 .pastille{background:#0a1719e6;backdrop-filter:blur(6px);border:1px solid var(--trait);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
 .pastille.ok,.adv .ok{color:var(--ok);border-color:var(--ok)}

@@ -27,7 +27,7 @@ export function App() {
     if (scenario) return <Poste key={scenario.id} scenario={scenario} retour={retour} />;
     const quiz = QUIZ.find((q) => q.id === route);
     if (quiz) return <QuizVue key={quiz.id} quiz={quiz} retour={retour} />;
-    if (route === 'aiguillage-3d') {
+    if (route.split('/')[0] === 'aiguillage-3d') {
       return (
         <Suspense fallback={<p style={{ padding: 24 }}>Chargement de la vue 3D…</p>}>
           <Aiguillage3D retour={retour} />

@@ -1,10 +1,44 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './aiguillage.css';
 import {
   analyser, COMMANDES, CONFIG_DEFAUT, CONTROLEURS, enclenchementDe, FAMILLES, FICHES, mecaInitiale, presents, regler, TALONS, VERROUS,
   type Choix, type Composant, type Config, type Fiche, type Meca, type Phase,
 } from './adv/catalogue';
 import type { Passage, SceneAPI, Vue } from './adv/scene';
+import type { TypeTraversee } from './adv/traversee';
+
+const Traversee3D = lazy(() => import('./Traversee3D'));
+type Appareil = 'BS' | TypeTraversee;
+const APPAREILS: { id: Appareil; nom: string }[] = [
+  { id: 'BS', nom: 'Branchement' },
+  { id: 'TO', nom: 'Traversée' },
+  { id: 'TJS', nom: 'TJS' },
+  { id: 'TJD', nom: 'TJD' },
+];
+
+export default function Aiguillage3D({ retour }: { retour: () => void }) {
+  const [appareil, setAppareil] = useState<Appareil>(() => {
+    const h = typeof location !== 'undefined' ? location.hash.split('/')[1]?.toUpperCase() : '';
+    return (APPAREILS.some((a) => a.id === h) ? h : 'BS') as Appareil;
+  });
+  const choisir = (a: Appareil) => {
+    setAppareil(a);
+    try { history.replaceState(null, '', a === 'BS' ? '#aiguillage-3d' : `#aiguillage-3d/${a.toLowerCase()}`); } catch { /* aperçu */ }
+  };
+  const selecteur = (
+    <div className="adv-appareils" role="radiogroup" aria-label="Appareil de voie">
+      {APPAREILS.map((a) => (
+        <button key={a.id} role="radio" aria-checked={appareil === a.id} className={appareil === a.id ? 'actif' : ''} onClick={() => choisir(a.id)}>{a.nom}</button>
+      ))}
+    </div>
+  );
+  if (appareil === 'BS') return <Branchement retour={retour} selecteur={selecteur} />;
+  return (
+    <Suspense fallback={<div className="adv" />}>
+      <Traversee3D key={appareil} type={appareil} retour={retour} selecteur={selecteur} />
+    </Suspense>
+  );
+}
 
 const VUES: { id: Vue; nom: string }[] = [
   { id: 'ensemble', nom: 'Ensemble' },
@@ -42,7 +76,7 @@ function Rangee<T extends string>({ titre, choix, valeur, changer, bloque }: { t
 
 const grand = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches;
 
-export default function Aiguillage3D({ retour }: { retour: () => void }) {
+function Branchement({ retour, selecteur }: { retour: () => void; selecteur: ReactNode }) {
   const hote = useRef<HTMLDivElement>(null);
   const api = useRef<SceneAPI | null>(null);
   const [config, setConfig] = useState<Config>(CONFIG_DEFAUT);
@@ -189,6 +223,7 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
           <strong>Appareil de voie</strong>
           <span>branchement simple à gauche · angle et ouverture exagérés</span>
         </div>
+        {selecteur}
         <div className="adv-etat" aria-live="polite">
           <span className="pastille">Aiguille <strong>{a.position}</strong></span>
           <span className={`pastille ${classeControle}`}>{etatControle}</span>

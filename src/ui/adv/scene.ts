@@ -30,9 +30,9 @@ const X_COUPE = 1.8;
 const X_SIG = -4.5;                    // signal de protection (carré), à gauche de la voie
 const f = (x: number) => (x <= 0 ? 0 : R - Math.sqrt(R * R - x * x));
 const XC = Math.sqrt(2 * R * G - G * G);
-const lisse = (u: number) => u * u * (3 - 2 * u);
-const smax = (a: number, b: number, e = 0.03) => (a + b + Math.sqrt((a - b) ** 2 + e * e)) / 2;
-const smin = (a: number, b: number, e = 0.01) => (a + b - Math.sqrt((a - b) ** 2 + e * e)) / 2;
+export const lisse = (u: number) => u * u * (3 - 2 * u);
+export const smax = (a: number, b: number, e = 0.03) => (a + b + Math.sqrt((a - b) ** 2 + e * e)) / 2;
+export const smin = (a: number, b: number, e = 0.01) => (a + b - Math.sqrt((a - b) ** 2 + e * e)) / 2;
 const hw = (x: number) => 0.006 + 0.029 * Math.min(1, Math.max(0, x) / 2.2);  // demi-champignon de la lame
 const off = (x: number) => 0.036 + hw(x);
 // Aiguilles flexibles à talon encastré (les plus courantes : la lame fléchit) ou articulées (elle pivote au talon).
@@ -45,8 +45,8 @@ const V = (x: number, lat: number, y: number) => new THREE.Vector3(x, y, -lat);
 /** Distance vers l’extérieur depuis l’axe d’une contre-aiguille (σ = +1 à gauche, −1 à droite). */
 const latW = (sigma: number, w: number, x = 0) => sigma * (G / 2 + w) + (sigma > 0 ? f(x) : 0);
 
-type Pt = [number, number];
-const RAIL: Pt[] = [
+export type Pt = [number, number];
+export const RAIL: Pt[] = [
   [-0.075, 0], [0.075, 0], [0.075, 0.011], [0.014, 0.03], [0.0085, 0.045], [0.0085, 0.11], [0.035, 0.122], [0.036, 0.16],
   [-0.036, 0.16], [-0.035, 0.122], [-0.0085, 0.11], [-0.0085, 0.045], [-0.014, 0.03], [-0.075, 0.011],
 ].map(([u, y]) => [u, y + Y0] as Pt);
@@ -65,7 +65,7 @@ const profilLame = (x: number): Pt[] => {
 };
 
 /** Balayage d’un profil le long d’une courbe lat(x) ; maj() recalcule (lames mobiles). */
-function balayer(n: number, x0: number, x1: number, lat: (x: number) => number, profil: (x: number) => Pt[], miroir = false) {
+export function balayer(n: number, x0: number, x1: number, lat: (x: number) => number, profil: (x: number) => Pt[], miroir = false) {
   const m = profil(x0).length;
   const cap = THREE.ShapeUtils.triangulateShape(profil(x0).map(([u, y]) => new THREE.Vector2(u, y)), []);
   const nv = m * (n + 1) * 2 + 2 * m;
