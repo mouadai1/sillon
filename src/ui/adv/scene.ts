@@ -15,7 +15,7 @@ import {
 export const G = 1.435;
 const R = 110;
 const LB = 7.5;
-const OUV = 0.16;
+const OUV = 0.24;                      // ouverture à la pointe, exagérée ×1,5 pour qu’on la voie
 const XMIN = -9;
 const XMAX = 32;
 const Y0 = 0.02;                       // dessous des rails (dessus des coussinets)
@@ -115,6 +115,7 @@ export interface Rappels {
   choisir: (c: Composant) => void;
   message: (t: string | null, grave?: boolean) => void;
   occupe: (b: boolean) => void;
+  vue?: (v: Vue) => void;
 }
 
 export interface SceneAPI {
@@ -363,9 +364,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const vccs: Vcc[] = [];
   const pivotW = (sigma: number) => {
     const l = sigma > 0 ? latG(X_VCC, meca.s) : latD(X_VCC, meca.s);
-    return sigma * l - G / 2 + 0.3;
+    return sigma * l - G / 2 + 0.3 + EXT;
   };
-  const W_VERR = 0.315;                                    // tête du C : chambre de verrouillage
+  const EXT = dOuv(X_VCC) - 0.152;                          // le bâti s’allonge avec l’ouverture affichée
+  const W_VERR = 0.315 + EXT;                              // tête du C : chambre de verrouillage
   const W_CAL = 0.315 - dOuv(X_VCC);                       // tête du C : chambre de calage
   const lampe = (couleur = '#3b4a4f') => {
     const m = new THREE.MeshStandardMaterial({ color: couleur, emissive: '#000000', roughness: 0.4 });
@@ -377,17 +379,17 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const x1 = X_VCC + 0.12;
     const L = (w: number) => latW(sigma, w, X_VCC);
     const bati = new THREE.Group();
-    bati.add(bloc(x0 - 0.02, x1 + 0.02, L(-0.32), L(0.42), -0.012, 0, M.acierFonce));          // tôle d’assise
-    bati.add(bloc(x0, x1, L(0.08), L(0.42), 0, 0.014, M.fonte));                               // fond
-    bati.add(bloc(x0, x0 + 0.02, L(0.08), L(0.42), 0, 0.1, M.fonte));                          // parois
-    bati.add(bloc(x1 - 0.02, x1, L(0.08), L(0.42), 0, 0.1, M.fonte));
-    bati.add(bloc(x0, x1, L(0.4), L(0.42), 0, 0.1, M.fonte));
+    bati.add(bloc(x0 - 0.02, x1 + 0.02, L(-0.32), L(0.42 + EXT), -0.012, 0, M.acierFonce));          // tôle d’assise
+    bati.add(bloc(x0, x1, L(0.08), L(0.42 + EXT), 0, 0.014, M.fonte));                               // fond
+    bati.add(bloc(x0, x0 + 0.02, L(0.08), L(0.42 + EXT), 0, 0.1, M.fonte));                          // parois
+    bati.add(bloc(x1 - 0.02, x1, L(0.08), L(0.42 + EXT), 0, 0.1, M.fonte));
+    bati.add(bloc(x0, x1, L(0.4 + EXT), L(0.42 + EXT), 0, 0.1, M.fonte));
     bati.add(bloc(x0 + 0.02, x1 - 0.02, W_CAL + 0.035 > 0 ? L(W_CAL + 0.035) : L(0.15), L(W_CAL + 0.06), 0, 0.075, M.fonte)); // cloison de la chambre de calage
     bati.add(bloc(x0 + 0.02, x1 - 0.02, L(W_CAL + 0.06), L(W_VERR - 0.045), 0, 0.03, M.fonte)); // couloir (plancher)
     ajouter(bati, 'vcc');
     const piece = bloc(x0 + 0.02, x1 - 0.02, L(W_VERR - 0.045), L(W_VERR - 0.02), 0, 0.075, M.bronze);
     ajouter(piece, 'piece-verrou');
-    const capot = bloc(x0 - 0.005, x1 + 0.005, L(0.075), L(0.425), 0.1, 0.13, M.capot);
+    const capot = bloc(x0 - 0.005, x1 + 0.005, L(0.075), L(0.425 + EXT), 0.1, 0.13, M.capot);
     ajouter(capot, 'vcc');
     ajouter(bloc(x0 + 0.03, x1 - 0.03, L(-0.32), L(-0.06), -0.004, 0.002, M.fourrure), 'patte-glissement');
     // Main (solidaire de la lame) et C
@@ -408,17 +410,17 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     ajouter(bras, 'c-main');
     // Contrôleur de VCC 1980, sur le bâti
     const ctrl = new THREE.Group();
-    ctrl.add(bloc(X_VCC - 0.07, X_VCC + 0.07, L(0.43), L(0.55), 0.01, 0.13, M.capot));
+    ctrl.add(bloc(X_VCC - 0.07, X_VCC + 0.07, L(0.43 + EXT), L(0.55 + EXT), 0.01, 0.13, M.capot));
     ajouter(ctrl, 'ctrl-vcc');
     const piston = barre(0.007, M.plaque);
     ajouter(piston, 'ctrl-vcc');
     const came = cyl(0.028, 0.02, M.bronze, 10);
     came.rotation.z = Math.PI / 2;
-    came.position.copy(V(X_VCC, L(0.49), 0.07));
+    came.position.copy(V(X_VCC, L(0.49 + EXT), 0.07));
     ajouter(came, 'ctrl-vcc');
     const lampes = [lampe(), lampe()];
-    lampes[0].position.copy(V(X_VCC - 0.03, L(0.5), 0.14));
-    lampes[1].position.copy(V(X_VCC + 0.03, L(0.5), 0.14));
+    lampes[0].position.copy(V(X_VCC - 0.03, L(0.5 + EXT), 0.14));
+    lampes[1].position.copy(V(X_VCC + 0.03, L(0.5 + EXT), 0.14));
     lampes.forEach((l) => ajouter(l, 'ctrl-vcc'));
     vccs.push({ sigma, main, c, bras, piston, came, lampes });
   }
@@ -764,15 +766,52 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   ajouter(essieuCoupe, 'essieu');
 
   // ---------------------------------------------------------------- Itinéraire donné (ruban)
+  // Bande de l’itinéraire donné, après la 2e tringle (pour ne pas cacher les mécanismes),
+  // avec des chevrons dans le sens de marche.
   const ruban = (lat: (x: number) => number) => {
-    const { geo } = balayer(120, -4, XMAX - 1, lat, () => [[-0.32, YR + 0.004], [0.32, YR + 0.004], [0.32, YR + 0.006], [-0.32, YR + 0.006]]);
-    const m = new THREE.MeshBasicMaterial({ color: '#52d273', transparent: true, opacity: 0.28, depthWrite: false });
-    const r = new THREE.Mesh(geo, m);
-    scene.add(r);
-    return r;
+    const g = new THREE.Group();
+    const m = new THREE.MeshBasicMaterial({ color: '#52d273', transparent: true, opacity: 0.38, depthWrite: false });
+    const { geo } = balayer(110, 3.1, XMAX - 1, lat, () => [[-0.3, YR + 0.004], [0.3, YR + 0.004], [0.3, YR + 0.006], [-0.3, YR + 0.006]]);
+    g.add(new THREE.Mesh(geo, m));
+    const chevron = new THREE.Shape();
+    chevron.moveTo(0.45, 0);
+    chevron.lineTo(-0.15, 0.42);
+    chevron.lineTo(-0.15, 0.22);
+    chevron.lineTo(0.17, 0);
+    chevron.lineTo(-0.15, -0.22);
+    chevron.lineTo(-0.15, -0.42);
+    chevron.closePath();
+    const gc = new THREE.ShapeGeometry(chevron);
+    const mc = new THREE.MeshBasicMaterial({ color: '#52d273', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+    for (let x = 3.6; x < XMAX - 2; x += 2.4) {
+      const c = new THREE.Mesh(gc, mc);
+      const ang = Math.atan2(lat(x + 0.05) - lat(x - 0.05), 0.1);
+      c.rotation.set(-Math.PI / 2, 0, ang);
+      c.position.copy(V(x, lat(x), YR + 0.012));
+      c.renderOrder = 2;
+      g.add(c);
+    }
+    g.userData.mats = [m, mc];
+    scene.add(g);
+    return g;
   };
   const rubanDirect = ruban(() => 0);
   const rubanDevie = ruban(f);
+
+  // ---------------------------------------------------------------- Flèches : sens de déplacement des lames
+  const fleches = [0, 1].map(() => {
+    const g = new THREE.Group();
+    const mf = new THREE.MeshBasicMaterial({ color: '#c9a7ff', depthTest: false, transparent: true });
+    const tige = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 10), mf);
+    tige.position.y = -0.1;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 14), mf);
+    cone.position.y = 0.12;
+    tige.renderOrder = cone.renderOrder = 11;
+    g.add(tige, cone);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
 
   // ---------------------------------------------------------------- Repères « touchez-moi »
   const anneau = (() => {
@@ -848,6 +887,12 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       `lame lame-${x}`,
     );
   }
+  // Direction donnée, écrite juste après la pointe (visible en vue rapprochée).
+  etiquette(() => V(3.4, analyse().appliquee === 'D' ? f(3.4) : 0, 0.5), () => {
+    const a = analyse();
+    if (!a.appliquee) return 'entrebâillée — aucune direction';
+    return a.appliquee === 'D' ? '↰ donne la voie déviée (gauche)' : 'donne la voie directe ↑';
+  }, 'route', () => !file);
   etiquette(() => V(12, 0, 0.4), () => 'voie directe →', 'route', () => analyse().appliquee === 'G');
   etiquette(() => V(14, f(14), 0.4), () => '↰ voie déviée (gauche)', 'route', () => analyse().appliquee === 'D');
 
@@ -905,7 +950,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       // Piston du contrôleur : repoussé par la lame appliquée
       const wl = sigma * lame - G / 2;
       const pointe = Math.max(-0.05, wl + 0.008);
-      tendre(v.piston, V(X_VCC, L(pointe), Y0 + 0.08), V(X_VCC, L(0.5), Y0 + 0.08));
+      tendre(v.piston, V(X_VCC, L(pointe), Y0 + 0.08), V(X_VCC, L(0.5 + EXT), Y0 + 0.08));
       v.came.rotation.x = (pointe + 0.05) * 30 + (1 - cc) * 0.8;
       const x = sigma > 0 ? 'G' : 'D';
       lampeEtat(v.lampes[0], a.contacts.some((k) => k.nom === `${x} — application` && k.etabli));
@@ -992,8 +1037,18 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
 
     // Ruban de l’itinéraire
     const couleur = a.controle === true ? '#52d273' : '#f3c33c';
-    (rubanDirect.material as THREE.MeshBasicMaterial).color.set(couleur);
-    (rubanDevie.material as THREE.MeshBasicMaterial).color.set(couleur);
+    for (const r of [rubanDirect, rubanDevie]) for (const m of r.userData.mats as THREE.MeshBasicMaterial[]) m.color.set(couleur);
+    // Pendant la translation : une flèche au-dessus de chaque lame, dans le sens du mouvement.
+    const translation = !!file && !!file[iPhase]?.effets.s;
+    const versDeviee = translation && file![iPhase].effets.s![1] > file![iPhase].effets.s![0];
+    fleches.forEach((g, i) => {
+      g.visible = translation;
+      if (!translation) return;
+      const xf = 0.9;
+      g.position.copy(V(xf, i ? latD(xf, meca.s) : latG(xf, meca.s), 0.42));
+      g.rotation.set(-Math.PI / 2, 0, 0);          // la flèche pointe vers −z = +lat (gauche)
+      if (versDeviee) g.rotation.set(Math.PI / 2, 0, 0);
+    });
     rubanDirect.visible = a.appliquee === 'G' && !file;
     rubanDevie.visible = a.appliquee === 'D' && !file;
 
@@ -1178,6 +1233,11 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     if (boulonPose) return rappels.message('Boulon de calage posé : l’aiguille est immobilisée. Retirez-le avant toute manœuvre.', true);
     if (meca.avarie) return rappels.message('Aiguille talonnée : verrou et tringlerie endommagés. Elle reste en dérangement jusqu’à la remise en état par l’agent d’entretien.', true);
     if (cfg.verrou === 'tringle1960' && meca.lang > 0.02) return rappels.message('Verrou de tringle lancé : la languette tient la tringle spéciale. Retirez d’abord le verrou (touchez le verrou ou son levier rouge).', true);
+    if (camera.position.distanceTo(controls.target) > 7 && !coupe) {
+      definirCoupe(false);
+      voler(new THREE.Vector3(-2.2, 2.6, 3.2), new THREE.Vector3(1.6, 0, -0.2));
+      rappels.vue?.('pointe');
+    }
     rappels.message(aLaMain ? 'Manœuvre à la main : la manivelle entraîne le mécanisme. Après manœuvre, s’assurer que l’aiguille a obéi et qu’elle colle (S6A art. 210).' : null);
     manivelle.visible = aLaMain && cfg.commande === 'moteur';
     jouer(sequence(cfg, meca, aLaMain), () => { manivelle.visible = false; });
@@ -1311,10 +1371,6 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     }
     controls.update();
     const pulse = 1 + 0.18 * Math.sin(horloge * 4);
-    const dCam = camera.position.distanceTo(controls.target);
-    const fondu = Math.max(0, Math.min(1, (dCam - 3) / 5)) * 0.28;
-    (rubanDirect.material as THREE.MeshBasicMaterial).opacity = fondu;
-    (rubanDevie.material as THREE.MeshBasicMaterial).opacity = fondu;
     for (const r of reperes) {
       r.s.material.opacity = coupe ? 0 : 1;
       if (!r.s.visible) continue;

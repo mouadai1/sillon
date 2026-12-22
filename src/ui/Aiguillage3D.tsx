@@ -68,6 +68,7 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
           choisir: (c) => setChoisi(c),
           message: (t, grave = false) => setMessage(t ? { t, grave } : null),
           occupe: setOccupe,
+          vue: setVue,
         }, CONFIG_DEFAUT);
         api.current = scene;
         scene.surligner('aiguille');
