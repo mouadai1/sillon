@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { balayer, lisse, RAIL, smax, smin, type Pt } from './scene';
 import { nommer } from './pieces';
 import { FICHES, type Composant } from './catalogue';
+import { bilanDeraillement, creerEffets, type Bilan, type CauseDeraillement } from './degats';
 
 export type TypeTraversee = 'TO' | 'TJS' | 'TJD';
 export type VueT = 'ensemble' | 'obtus' | 'aigu' | 'ouest' | 'est';
@@ -91,12 +92,15 @@ export interface RappelsT {
   piece: (nom: string, c: Composant) => void;
   message: (t: string | null, grave?: boolean) => void;
   train: (b: boolean) => void;
+  bilan: (b: Bilan | null) => void;
 }
 
 export interface SceneT {
   manoeuvrer: (cote: 'W' | 'E') => void;
   itineraire: (de: 'A' | 'B', vers: 'A' | 'B') => void;
-  jouerTrain: (de: 'A' | 'B') => void;
+  jouerTrain: (de: 'A' | 'B', sousTrain?: boolean) => void;
+  reparer: () => void;
+  voirPointDeMontee: () => void;
   vue: (v: VueT) => void;
   noms: (b: boolean) => void;
   ralenti: (b: boolean) => void;
@@ -474,6 +478,9 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
   bulleEl.className = 'etiq bulle';
   bulleEl.style.display = 'none';
   calque.appendChild(bulleEl);
+  const effets = creerEffets(scene, calque, 0.6, XMIN);
+  let apresDeraillement = false;
+  let trainDeraille = false;
   let bulle: { p: THREE.Vector3; fin: number } | null = null;
   const reperes: { d: HTMLDivElement; p: THREE.Vector3 }[] = [];
   const repere = (p: THREE.Vector3, t: string) => {
@@ -548,9 +555,10 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
   let anim: ((dt: number) => boolean) | null = null;
   let circulation: ((dt: number) => boolean) | null = null;
   let vitesse = 1;
-  const manoeuvrer = (cote: 'W' | 'E') => {
+  const manoeuvrer = (cote: 'W' | 'E', sousTrain = false) => {
     if (!jonctions || anim) return;
-    if (circulation) return rappels.message('Un train occupe l’appareil : la manœuvre est enclenchée (transit).', true);
+    if (apresDeraillement) return rappels.message('Appareil en dérangement après le déraillement : remise en état d’abord.', true);
+    if (circulation && !sousTrain) return rappels.message('Un train occupe l’appareil : la manœuvre est enclenchée (transit).', true);
     if (type === 'TJS') {
       // TJS : à l’ouest, l’aiguillage de la voie A ; à l’est, celui de la voie B.
     }
@@ -597,34 +605,121 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
     suite();
   };
 
-  const jouerTrain = (de: 'A' | 'B') => {
+  const jouerTrain = (de: 'A' | 'B', sousTrain = false) => {
     if (circulation || anim) return;
+    if (apresDeraillement) return rappels.message('Après le déraillement, l’appareil est en dérangement : faites d’abord la remise en état.', true);
+    if (sousTrain && !jonctions) return;
     const it = itin(de);
-    rappels.message(it.ok
-      ? `Train venant de la voie ${de} (côté ouest) : il sort sur la voie ${it.vers}.`
-      : `Train venant de la voie ${de} : les aiguilles du côté est sont mal disposées — elles vont être TALONNÉES, forcées par les boudins.`, !it.ok);
+    const parAiguille = de === 'A' && jonctions;          // chaque essieu prend la voie que donne l’aiguille ouest
+    const xAig = -A + 0.4;
+    const routes: ('A' | 'J' | null)[] = OFF.map(() => null);
+    rappels.message(sousTrain
+      ? 'Le train s’engage sur la voie A. On va manœuvrer le côté ouest sous le train : enclenchement de transit HORS SERVICE.'
+      : it.ok
+        ? `Train venant de la voie ${de} (côté ouest) : il sort sur la voie ${it.vers}.`
+        : `Train venant de la voie ${de} : les aiguilles du côté est sont mal disposées — elles vont être TALONNÉES, forcées par les boudins.`, sousTrain || !it.ok);
     let tete = XMIN + 2;
-    const v = 4.5;
-    const latDe = it.lat;
+    let v = 4.5;
+    let derail = -1;
+    let cause: CauseDeraillement | null = null;
+    let ralentiAuto = 0;
+    let chute = false;
+    let etinc = 0;
+    let manoeuvreFaite = false;
+    const latAxe = (i: number, x: number) => {
+      if (!parAiguille) return it.lat(x);
+      const r = routes[i];
+      return r === 'J' ? C1(x) : 0;
+    };
+    const derailler = (c: CauseDeraillement, x: number, lat: number) => {
+      if (derail >= 0) return;
+      derail = 0;
+      cause = c;
+      ralentiAuto = 2.4;
+      const p = V(x, lat, YR + 0.01);
+      effets.repere(p, c === 'entrebaillee' ? 'Point de montée : le boudin prend la pointe' : 'Prise en écharpe : les essieux partent sur deux voies', true);
+      effets.gerbe(p, 1.2);
+      rappels.message(c === 'entrebaillee'
+        ? 'DÉRAILLEMENT. Les lames étaient entre deux positions quand l’essieu les a abordées : le boudin a pris la pointe.'
+        : 'DÉRAILLEMENT. L’aiguille a changé de position sous le train : le véhicule est parti sur deux voies à la fois (prise en écharpe).', true);
+    };
     rappels.train(true);
-    circulation = (dt) => {
-      tete += v * dt * vitesse;
-      OFF.forEach((o, i) => {
-        const x = tete - o;
-        const l = latDe(x);
+    circulation = (dtB) => {
+      const dt = dtB * vitesse * (ralentiAuto > 0 ? 0.3 : 1);
+      if (ralentiAuto > 0) ralentiAuto -= dtB * vitesse;
+      if (derail >= 0) {
+        v = Math.max(0, v - 2.5 * dt);
+        derail = Math.min(1, derail + dt * 1.4);
+      }
+      tete += v * dt;
+      const xs = OFF.map((o) => tete - o);
+      if (parAiguille) {
+        xs.forEach((x, i) => {
+          if (routes[i] !== null || x < xAig) return;
+          routes[i] = W < 0.08 ? 'A' : W > 0.92 ? 'J' : W > 0.5 ? 'J' : 'A';
+          if (W >= 0.08 && W <= 0.92) derailler(sousTrain ? 'echarpe-vehicule' : 'entrebaillee', xAig, W > 0.5 ? H - 0.04 : -H + 0.04);
+        });
+        if (derail < 0) {
+          for (const [a, b, c] of [[0, 1, 'echarpe-bogie'], [2, 3, 'echarpe-bogie'], [1, 2, 'echarpe-vehicule']] as const) {
+            if (routes[a] && routes[b] && routes[a] !== routes[b] && Math.abs(latAxe(a, xs[a]) - latAxe(b, xs[b])) > 0.06) {
+              derailler(c, xs[b], latAxe(b, xs[b]));
+              break;
+            }
+          }
+        }
+        if (sousTrain && !manoeuvreFaite && xs[1] > xAig + 0.6) {
+          manoeuvreFaite = true;
+          manoeuvrer('W', true);
+        }
+      }
+      const k = derail < 0 ? 0 : lisse(derail);
+      const places = xs.map((x, i) => {
+        const l = latAxe(i, x) + k * (i < 2 ? 0.62 : 0.3);
         const e = essieux[i];
         e.visible = x > XMIN && x < XMAX;
-        e.position.copy(V(x, l, 0));
-        e.rotation.y = Math.atan2(latDe(x + 0.3) - latDe(x - 0.3), 0.6);
+        e.position.copy(V(x, l, -0.2 * lisse(Math.min(1, Math.max(0, k * 1.6 - 0.4)))));
+        e.rotation.set(0, Math.atan2(latAxe(i, x + 0.3) - latAxe(i, x - 0.3), 0.6) + k * 0.1, k * 0.12);
+        return { x, l };
       });
-      const xc = tete - 5.5;
+      const c0 = { x: (places[0].x + places[1].x) / 2, l: (places[0].l + places[1].l) / 2 };
+      const c1 = { x: (places[2].x + places[3].x) / 2, l: (places[2].l + places[3].l) / 2 };
+      const xc = (c0.x + c1.x) / 2;
       caisse.visible = xc > XMIN && xc < XMAX - 2;
-      caisse.position.copy(V(xc, latDe(xc), 1.3));
-      caisse.rotation.y = Math.atan2(latDe(xc + 1) - latDe(xc - 1), 2);
+      caisse.position.copy(V(xc, (c0.l + c1.l) / 2, 1.3 - 0.2 * k));
+      caisse.rotation.set(k * 0.14, Math.atan2(c0.l - c1.l, c0.x - c1.x), 0, 'YXZ');
+      // Traces des roues et étincelles une fois les roues tombées
+      if (derail >= 0.35) {
+        etinc -= dt;
+        const gerbe = etinc <= 0 && v > 0.2;
+        if (gerbe) etinc = 0.12;
+        places.forEach((p, i) => {
+          const yaw = essieux[i].rotation.y;
+          for (const sg of [1, -1]) {
+            const lw = p.l + sg * H * Math.cos(yaw);
+            effets.trace(p.x - sg * H * Math.sin(yaw), lw);
+            if (gerbe && Math.random() < 0.35) effets.gerbe(V(p.x, lw, 0.05), 0.5);
+          }
+        });
+        if (!chute) {
+          chute = true;
+          effets.repere(V(places[0].x, places[0].l + H, 0.02), 'Point de chute : les roues tombent sur les traverses');
+        }
+      }
+      if (derail >= 0) {
+        if (v === 0 && derail >= 1) {
+          circulation = null;
+          trainDeraille = true;
+          apresDeraillement = true;
+          constater(cause ?? 'entrebaillee');
+          rappels.train(false);
+          poser();
+          return false;
+        }
+        return true;
+      }
       // Talonnage : le premier essieu force l’extrémité mal disposée
       if (!it.ok && it.tExige !== null && tete > 1.2 && tete < A + 3) {
-        const cible = it.tExige;
-        E += (cible - E) * Math.min(1, dt * vitesse * 8);
+        E += (it.tExige - E) * Math.min(1, dt * 8);
         poser();
       }
       if (tete - OFF[OFF.length - 1] > XMAX - 1) {
@@ -632,12 +727,47 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
         circulation = null;
         rappels.train(false);
         if (!it.ok) { E = it.tExige ?? E; rappels.message('Train passé, mais l’appareil a été talonné. Non talonnable : verrous et tringlerie faussés, dérangement — signal fermé, examen par l’agent d’entretien, boulon de calage. Avec un Saxby (talonnable et renversable), les aiguilles restent dans la position imposée et le contrôle est perdu jusqu’à la vérification.', true); }
-        else rappels.message('Train passé.');
+        else rappels.message(sousTrain ? 'Train passé.' : 'Train passé.');
         poser();
         return false;
       }
       return true;
     };
+  };
+
+  const pieces = (ids: Composant[], x0: number, x1: number) => {
+    const res: THREE.Object3D[] = [];
+    const b = new THREE.Box3();
+    const c = new THREE.Vector3();
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || !ids.includes(m.userData.composant)) return;
+      b.setFromObject(m).getCenter(c);
+      if (c.x >= x0 && c.x <= x1) res.push(m);
+    });
+    return res;
+  };
+  const constater = (cause: CauseDeraillement) => {
+    effets.teinter(pieces(['aiguille', 'tringle1', 'manoeuvre', 'coussinets', 'vcc'], -A - 0.8, -A + LBT + 0.3));
+    effets.repere(V(-A + 0.25, W > 0.5 ? -H + 0.08 : H - 0.08, YR + 0.02), 'Pointe de lame écrasée');
+    const ao = aigs.find((a) => a.cote === 'W');
+    if (ao) effets.repere(V(ao.xs[0], 0, Y0 + 0.1), 'Tringles d’écartement faussées');
+    effets.repere(V(-A + 0.6, latMoteur('W', -A + 0.6) - 0.6, Y0 + 0.04), 'Tringle de manœuvre faussée — contrôle perdu');
+    effets.repere(V(-A + 2.2, -H - 0.1, Y0 + 0.03), 'Coussinets cassés');
+    effets.repere(V(-A + 7, 1.6, 0.02), 'Traverses entaillées, attaches arrachées');
+    rappels.bilan(bilanDeraillement({ cause, kmh: 16, verrou: 'tj', commande: 'moteur', appareil: type === 'TJD' ? 'TJD' : 'TJS' }));
+  };
+  const reparer = () => {
+    if (!apresDeraillement || circulation || anim) return;
+    apresDeraillement = false;
+    trainDeraille = false;
+    effets.effacer();
+    cacherTrain();
+    W = Math.round(W);
+    E = Math.round(E);
+    rappels.bilan(null);
+    rappels.message('Remise en état : lames, tringles, coussinets et attaches remplacés, appareil vérifié. Le train a été relevé.');
+    poser();
   };
 
   // ---------------------------------------------------------------- Caméra
@@ -714,6 +844,7 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
     avant = t;
     if (anim && !anim(dt)) anim = null;
     if (circulation && !circulation(dt)) circulation = null;
+    void trainDeraille;
     if (vol) {
       vol.t = Math.min(1, vol.t + dt / 0.75);
       const k = lisse(vol.t);
@@ -732,6 +863,7 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
       if (vis) d.style.transform = `translate(${((vec.x + 1) / 2) * w}px, ${((1 - vec.y) / 2) * h}px) translate(-50%, ${decal || '-100%'})`;
     };
     for (const r of reperes) proj(r.p, r.d);
+    effets.maj(dt, camera, w, h);
     if (bulle && performance.now() < bulle.fin) proj(bulle.p, bulleEl, 'calc(-100% - 10px)');
     else if (bulle) { bulle = null; bulleEl.style.display = 'none'; }
     if (nomsActifs && t - dernierNoms > 120) {
@@ -788,7 +920,13 @@ export function creerTraversee(el: HTMLElement, type: TypeTraversee, rappels: Ra
     vue,
     noms: (b) => { nomsActifs = b; if (b) listerCandidats(); else pool.forEach((d) => { d.style.display = 'none'; }); },
     ralenti: (b) => { vitesse = b ? 0.3 : 1; },
+    reparer,
+    voirPointDeMontee: () => {
+      const p = effets.pointDeMontee();
+      if (p) voler(p.clone().add(new THREE.Vector3(-2.6, 2.4, 2.6)), p);
+    },
     detruire: () => {
+      effets.detruire();
       cancelAnimationFrame(id);
       ro.disconnect();
       controls.dispose();

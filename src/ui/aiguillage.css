@@ -138,3 +138,16 @@
 .etiq.bulle{background:#2a1d4df2;border-color:var(--accent);color:#fff;font-size:13px;padding:4px 10px;max-width:320px;white-space:normal;text-align:center;box-shadow:0 4px 18px #0008;z-index:2}
 .etiq.nom-piece{font-size:11px;font-weight:600;background:#0a1719cc;border-color:#3d6a73;color:#dfeee9;padding:1px 6px}
 .piece-touchee{margin:0 0 6px;font-size:13px;color:#d9c6ff}
+.etiq.degat{background:#3a1513f0;border-color:#ff8a65;color:#ffd9cf;font-size:12px;max-width:220px;white-space:normal;text-align:center}
+.etiq.degat.fort{background:#b3261ef2;border-color:#ff3b30;color:#fff;font-weight:600;font-size:13px;z-index:3}
+.bilan{border:1px solid #ff6b5b;background:#2a1312;border-radius:12px;padding:12px 14px;margin:10px 0}
+.bilan h4{margin:0 0 6px;color:#ff9b8c}
+.bilan h5{margin:12px 0 4px;font-size:13px;color:#ffcfc6}
+.bilan ol,.bilan ul{margin:0;padding-left:20px;font-size:13px;line-height:1.45}
+.bilan li{margin:3px 0}
+.bilan-cause{font-size:13px;margin:0 0 8px}
+.bilan-degats{width:100%;border-collapse:collapse;font-size:12.5px}
+.bilan-degats th{text-align:left;font-weight:600;padding:4px 8px 4px 0;vertical-align:top;width:42%}
+.bilan-degats td{padding:4px 0;color:#ffd9cf}
+.bilan-degats tr+tr{border-top:1px solid #ff6b5b33}
+.adv-rond.train.danger{border-color:#ff6b5b;color:#ffb4a8}

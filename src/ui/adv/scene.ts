@@ -6,6 +6,7 @@
 // sur téléphone ; les cotes affichées (mm) sont celles du livret.
 
 import * as THREE from 'three';
+import { bilanDeraillement, creerEffets, type Bilan, type CauseDeraillement } from './degats';
 import { creerAttaque50, creerLevierI, creerLevierL, creerSaxby, creerVcc, creerVerrou60, nommer, VCC, type Kit } from './pieces';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -114,6 +115,7 @@ export function balayer(n: number, x0: number, x1: number, lat: (x: number) => n
 
 export type Vue = 'ensemble' | 'pointe' | 'coupe' | 'verrou' | 'commande' | 'controleur' | 'coeur';
 export type Passage = 'pointe' | 'talon' | 'talonnage';
+export type { Bilan } from './degats';
 
 export interface Rappels {
   meca: (m: Meca, phases: Phase[] | null, phase: number) => void;
@@ -125,6 +127,7 @@ export interface Rappels {
   signal?: (ouvert: boolean) => void;
   train?: (b: boolean) => void;
   deraille?: (b: boolean) => void;
+  bilan?: (b: Bilan | null) => void;
 }
 
 export interface SceneAPI {
@@ -135,6 +138,7 @@ export interface SceneAPI {
   vitesseTrain: (kmh: number) => void;
   enclenchement: (b: boolean) => void;
   relever: () => void;
+  voirPointDeMontee: () => void;
   signal: () => void;
   noms: (b: boolean) => void;
   aiguilles: (t: 'flexibles' | 'articulees') => void;
@@ -916,6 +920,8 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   // ---------------------------------------------------------------- Étiquettes
   const calque = document.createElement('div');
   calque.className = 'etiquettes';
+  const effets = creerEffets(scene, calque, 0.6, XMIN);
+  let apresDeraillement = false;
   el.appendChild(calque);
   const etiquettes: { d: HTMLDivElement; pos: () => THREE.Vector3; texte: () => string; vis?: () => boolean; loin: number }[] = [];
   const etiquette = (pos: () => THREE.Vector3, texte: () => string, classe = '', vis?: () => boolean) => {
@@ -1391,6 +1397,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     manoeuvreDemandee: boolean;
     refus: boolean;
     t: number;
+    cause: CauseDeraillement | null;
+    ralenti: number;
+    chute: boolean[];
+    etincelle: number;
   }
   let train: Train | null = null;
   let trainDeraille = false;
@@ -1419,9 +1429,11 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       const { e, roues } = essieux[i];
       const d = tr.deraille[vehOf(i)];
       const k = d < 0 ? 0 : lisse(Math.min(1, d));
-      const l = p.l + k * 0.35 * tr.cote[vehOf(i)];
+      // Le bogie de tête du véhicule part le plus loin : le véhicule se met en travers.
+      const ecart = (i % 4 < 2) === (tr.sens === 1) ? 0.62 : 0.3;
+      const l = p.l + k * ecart * tr.cote[vehOf(i)];
       e.visible = p.x > XMIN && p.x < XMAX;
-      e.position.copy(V(p.x, l, -0.24 * k));
+      e.position.copy(V(p.x, l, -0.2 * lisse(Math.min(1, Math.max(0, k * 1.6 - 0.4)))));
       const b = tr.branches[i];
       e.rotation.set(0, b === 'V' && p.x > 0 ? Math.atan(p.x / Math.sqrt(R * R - p.x * p.x)) : 0, k * 0.12 * tr.cote[vehOf(i)]);
       roues.forEach((r) => { r.rotation.y += (tr.sens * tr.v * dt) / 0.45; });
@@ -1460,6 +1472,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const a = analyse();
     if (!a.appliquee) return rappels.message('Aiguille entrebâillée : aucun train ne doit s’y engager.', true);
     if (trainDeraille) relever();
+    if (apresDeraillement) return rappels.message('Après le déraillement, l’aiguille est en dérangement : voie, lames, tringlerie et attaches sont endommagées. Faites d’abord la remise en état (onglet Train).', true);
     rappels.message(null);
     const devie = a.appliquee === 'D';
     const sens: 1 | -1 = p === 'pointe' || p === 'sous-train' ? 1 : -1;
@@ -1468,6 +1481,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       sens, tete: sens === 1 ? -12 : 24, v: (kmh / 3.6) * 0.45,
       branches: OFFSETS.map(() => b0), deraille: [-1, -1], cote: [1, 1],
       mode: p, force: false, retour: 0, sBase: null, decolle: false, manoeuvreDemandee: false, refus: false, t: 0,
+      cause: null, ralenti: 0, chute: [false, false], etincelle: 0,
     };
     train = tr;
     trainDeraille = false;
@@ -1489,11 +1503,13 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   };
 
   const avancerTrain = (tr: Train, dtBrut: number): boolean => {
-    const dt = dtBrut * vitesse;
+    // Ralenti automatique au moment du déraillement, pour voir comment il se produit.
+    const dt = dtBrut * vitesse * (tr.ralenti > 0 ? 0.3 : 1);
+    if (tr.ralenti > 0) tr.ralenti -= dtBrut * vitesse;
     tr.t += dt;
     const derailleQuelque = tr.deraille.some((d) => d >= 0);
     if (derailleQuelque) {
-      tr.v = Math.max(0, tr.v - 6 * dt);
+      tr.v = Math.max(0, tr.v - 2.8 * dt);   // un véhicule déraillé glisse longtemps sur le ballast
       tr.deraille = tr.deraille.map((d) => (d >= 0 ? Math.min(1, d + dt * 1.4) : d));
     }
     tr.tete += tr.sens * tr.v * dt;
@@ -1516,6 +1532,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
           tr.deraille[k] = 0;
           tr.cote[k] = meca.s > 0.5 ? 1 : -1;
           tr.branches[i] = meca.s > 0.5 ? 'V' : 'D';
+          debutDeraillement(tr, tr.decolle ? 'decollement' : 'entrebaillee', X_DEC, tr.cote[k] > 0 ? G / 2 - 0.04 : -G / 2 + 0.04);
           rappels.message(tr.decolle
             ? `DÉRAILLEMENT. À ${kmh} km/h, sans verrou, les vibrations ont fait décoller la lame appliquée : le boudin s’est engagé entre la lame et la contre-aiguille (il a « pris la pointe »). C’est pourquoi une aiguille prise en pointe à plus de 40 km/h doit être verrouillée (livret § 32.1). Illustration simplifiée.`
             : 'DÉRAILLEMENT. Les lames étaient entre deux positions quand l’essieu les a abordées : le boudin a « pris la pointe ». Il fallait que l’aiguille soit immobilisée dès l’approche du train (enclenchement d’approche et de transit).', true);
@@ -1530,6 +1547,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         if (ba && bb && ba !== bb && Math.abs(latBranche(ba, pos[a]) - latBranche(bb, pos[b])) > 0.05) {
           tr.deraille[k] = 0;
           tr.cote[k] = 1;
+          debutDeraillement(tr, 'echarpe-bogie', pos[b], latBranche(bb, pos[b]));
           rappels.message('DÉRAILLEMENT. L’aiguille a changé de position sous le train : les essieux d’un même bogie sont partis sur deux voies différentes (prise en écharpe). L’enclenchement de transit, qui immobilise l’aiguille tant que sa zone est occupée, empêche exactement cela.', true);
         }
       });
@@ -1542,6 +1560,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         if (ra && rb && ra !== rb && Math.abs(latBranche(ra, pos[ea]) - latBranche(rb, pos[eb])) > 0.25) {
           tr.deraille[k] = 0;
           tr.cote[k] = 1;
+          debutDeraillement(tr, 'echarpe-vehicule', pos[eb], latBranche(rb, pos[eb]));
           rappels.message('DÉRAILLEMENT. Les deux bogies du véhicule ont pris deux voies différentes : l’aiguille a été manœuvrée entre le passage du premier et du second bogie. L’enclenchement de transit l’aurait interdit.', true);
         }
       });
@@ -1602,13 +1621,15 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         signaler(false);
       }
     }
-    placerTrain(tr, dt);
+    const placees = placerTrain(tr, dt);
+    if (tr.cause) suivreDeraillement(tr, placees, dt);
 
     // Fin
     if (tr.deraille.some((d) => d >= 0) && tr.v === 0 && tr.deraille.every((d) => d < 0 || d >= 1)) {
       trainDeraille = true;
       train = null;
       fermerSignalAuto();
+      constaterDegats(tr);
       rappels.deraille?.(true);
       finTrain('');
       return false;
@@ -1639,6 +1660,66 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       return false;
     }
     return true;
+  };
+
+  // ---------------------------------------------------------------- Déraillement : comment, où, quels dégâts
+  const debutDeraillement = (tr: Train, cause: CauseDeraillement, x: number, lat: number) => {
+    if (tr.cause) return;
+    tr.cause = cause;
+    tr.ralenti = 2.4;
+    const p = V(x, lat, YR + 0.01);
+    effets.repere(p, cause === 'decollement' || cause === 'entrebaillee' ? 'Point de montée : le boudin prend la pointe' : 'Prise en écharpe : les essieux partent sur deux voies', true);
+    effets.gerbe(p, 1.2);
+  };
+  const suivreDeraillement = (tr: Train, pos: { x: number; l: number }[], dt: number) => {
+    tr.etincelle -= dt;
+    const gerbe = tr.etincelle <= 0 && tr.v > 0.2;
+    if (gerbe) tr.etincelle = 0.12;
+    pos.forEach((p, i) => {
+      const k = i < 4 ? 0 : 1;
+      const d = tr.deraille[k];
+      if (d < 0.35 || !essieux[i].e.visible) return;
+      const yaw = essieux[i].e.rotation.y;
+      for (const s of [1, -1]) {
+        const lw = p.l + s * (G / 2) * Math.cos(yaw);
+        effets.trace(p.x - s * (G / 2) * Math.sin(yaw), lw);
+        if (gerbe && Math.random() < 0.35) effets.gerbe(V(p.x, lw, 0.05), 0.5);
+      }
+      if (!tr.chute[k]) {
+        tr.chute[k] = true;
+        effets.repere(V(p.x, p.l + tr.cote[k] * G / 2, 0.02), 'Point de chute : les roues tombent sur les traverses');
+      }
+    });
+  };
+  const pieces = (ids: Composant[], x0: number, x1: number) => {
+    const res: THREE.Object3D[] = [];
+    const b = new THREE.Box3();
+    const c = new THREE.Vector3();
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || !ids.includes(m.userData.composant)) return;
+      for (let x: THREE.Object3D | null = m; x; x = x.parent) if (!x.visible) return;
+      b.setFromObject(m).getCenter(c);
+      if (c.x >= x0 && c.x <= x1) res.push(m);
+    });
+    return res;
+  };
+  const constaterDegats = (tr: Train) => {
+    const cause = tr.cause ?? 'entrebaillee';
+    meca.avarie = true;
+    apresDeraillement = true;
+    const touchees: Composant[] = ['aiguille', 'tringle1', 'tringle2', 'speciale', 'manoeuvre', 'coussinets', 'butees', 'patte-glissement', 'accouplement'];
+    if (cause === 'echarpe-bogie' || cause === 'echarpe-vehicule') touchees.push('vcc', 'piece-verrou', 'c-main', 'verrou1960', 'attaque', 'elastique');
+    effets.teinter(pieces(touchees, -1, LB + 0.6));
+    const aG = meca.s < 0.5;
+    effets.repere(V(0.25, aG ? G / 2 - 0.08 : -G / 2 + 0.08, YR + 0.02), 'Pointe de lame écrasée');
+    effets.repere(V(X_T1, 0, Y0 + 0.1), 'Tringles d’écartement faussées');
+    effets.repere(V(2.2, -G / 2 - 0.05, Y0 + 0.03), 'Coussinets et butées cassés');
+    effets.repere(V(-0.6, -G / 2 - 0.7, Y0 + 0.05), 'Tringle de manœuvre faussée — contrôle perdu');
+    effets.repere(V(LB + 2.4, G / 2 + 0.3, 0.02), 'Traverses entaillées, attaches arrachées');
+    rappels.bilan?.(bilanDeraillement({ cause, kmh, verrou: cfg.verrou, commande: cfg.commande, appareil: 'branchement' }));
+    poser();
+    signaler(false);
   };
 
   const relever = () => {
@@ -1803,6 +1884,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     renderer.render(scene, camera);
     const w = el.clientWidth;
     const h = el.clientHeight;
+    effets.maj(dt, camera, w, h);
     for (const e of etiquettes) {
       const vis = (e.vis ? e.vis() : true) && !coupe;
       vec.copy(e.pos()).project(camera);
@@ -1850,6 +1932,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     vitesseTrain: (v) => { kmh = v; },
     enclenchement: (b) => { enclenchement = b; },
     relever,
+    voirPointDeMontee: () => {
+      const p = effets.pointDeMontee();
+      if (p) voler(p.clone().add(new THREE.Vector3(-2.6, 2.4, 2.6)), p);
+    },
     signal: () => basculerSignal(),
     noms: (b) => {
       nomsActifs = b;
@@ -1866,6 +1952,12 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     reparer: () => {
       if (occupe()) return;
       meca.avarie = false;
+      if (apresDeraillement) {
+        apresDeraillement = false;
+        effets.effacer();
+        rappels.bilan?.(null);
+        if (trainDeraille) relever();
+      }
       meca.cmd = meca.s > 0.5 ? 1 : 0;
       meca.s = meca.cmd;
       if (cfg.verrou === 'tringle1960') meca.lang = 1;
@@ -1879,6 +1971,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     ecorche: appliquerEcorche,
     ralenti: (b) => { vitesse = b ? 0.3 : 1; },
     detruire: () => {
+      effets.detruire();
       cancelAnimationFrame(id);
       ro.disconnect();
       controls.dispose();

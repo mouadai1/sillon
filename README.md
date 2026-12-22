@@ -86,6 +86,16 @@ sur les aiguilles extérieures, intérieures reliées. Boutons d’itinéraire (
 A→B, B→A, B→B), liseré des itinéraires établis, train sur A ou sur B, et
 talonnage si un côté est mal disposé. Lien direct : `#aiguillage-3d/tjd`.
 
+**Déraillements** — sur le branchement (prise en pointe sans verrou au-delà
+de 40 km/h, lames entre deux positions, manœuvre sous le train sans
+enclenchement) et sur les TJS/TJD (manœuvre sous le train). Le moment du
+déraillement passe au ralenti : point de montée, roues qui tombent (point
+de chute), étincelles et ballast projeté, entailles des roues sur chaque
+traverse, véhicule qui s’arrête en travers. Les pièces endommagées sont
+teintées en rouge et repérées, et un bilan donne la cause, le déroulement,
+les dégâts (voie, appareil, matériel) et les mesures à prendre ; l’appareil
+reste en dérangement jusqu’à la remise en état.
+
 Un train (locotracteur et wagon, huit essieux) se joue en pointe, en talon, en
 talonnage (non talonnable, TNR, TR) et à 30–160 km/h : sans verrou au-delà de
 40 km/h, la lame décolle et le train déraille (illustration du livret § 32.1).

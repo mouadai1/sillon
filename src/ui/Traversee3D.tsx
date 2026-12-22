@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './aiguillage.css';
 import { FICHES, type Composant, type Fiche } from './adv/catalogue';
 import type { SceneT, TypeTraversee, VueT } from './adv/traversee';
+import type { Bilan } from './adv/degats';
+import BilanDeraillement from './BilanDeraillement';
 
 const TITRES: Record<TypeTraversee, [string, string]> = {
   TO: ['Traversée oblique', 'deux voies qui se coupent, sans communication'],
@@ -26,6 +28,7 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
   const [vue, setVue] = useState<VueT>('ensemble');
   const [noms, setNoms] = useState(false);
   const [ralenti, setRalenti] = useState(false);
+  const [bilan, setBilan] = useState<Bilan | null>(null);
   const [sansWebGL, setSansWebGL] = useState(false);
   const [panneau, setPanneau] = useState(() => window.matchMedia('(min-width: 900px)').matches);
 
@@ -41,6 +44,7 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
           piece: (nom, c) => setPiece({ nom, c }),
           message: (t, grave = false) => setMessage(t ? { t, grave } : null),
           train: setTrain,
+          bilan: (b) => { setBilan(b); if (b) setPanneau(true); },
         });
         api.current = scene;
       } catch (e) {
@@ -56,7 +60,7 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
   }, [type]);
 
   const jonctions = type !== 'TO';
-  const occupe = etat.occupe || train || sansWebGL;
+  const occupe = etat.occupe || train || sansWebGL || !!bilan;
   const W = Math.round(etat.W);
   const E = Math.round(etat.E);
   // Itinéraire établi depuis l’ouest, pour chaque voie
@@ -108,6 +112,7 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
           ))}
           <button className="adv-rond train" onClick={() => api.current?.jouerTrain('A')} disabled={occupe}>▶ Train sur A</button>
           <button className="adv-rond train" onClick={() => api.current?.jouerTrain('B')} disabled={occupe}>▶ Train sur B</button>
+          {jonctions && <button className="adv-rond train danger" onClick={() => api.current?.jouerTrain('A', true)} disabled={occupe}>▶ Manœuvre sous le train</button>}
         </div>
         <nav className="adv-vues" aria-label="Vues">
           {VUES.filter((v) => jonctions || !v.jonction).map((v) => (
@@ -133,6 +138,12 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
                 <dt>Côté est</dt>
                 <dd>{etatCote(E, 'E')} <button className="puce" onClick={() => api.current?.manoeuvrer('E')} disabled={occupe}>Manœuvrer</button></dd>
               </dl>
+            )}
+            {bilan && (
+              <>
+                <BilanDeraillement bilan={bilan} voir={() => api.current?.voirPointDeMontee()} />
+                <button className="puce" onClick={() => api.current?.reparer()}>Relever le train et remettre en état</button>
+              </>
             )}
             <p className="doux petit-texte">Touchez une pièce pour la nommer ; « Noms » nomme tout autour du point regardé. {jonctions && 'Touchez un mécanisme pour manœuvrer son côté. '}Le liseré vert montre les itinéraires établis depuis l’ouest.</p>
             <div className="fiche fiche-choisie">

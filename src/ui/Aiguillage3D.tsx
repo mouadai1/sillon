@@ -4,7 +4,8 @@ import {
   analyser, COMMANDES, CONFIG_DEFAUT, CONTROLEURS, enclenchementDe, FAMILLES, FICHES, mecaInitiale, presents, regler, TALONS, VERROUS,
   type Choix, type Composant, type Config, type Fiche, type Meca, type Phase,
 } from './adv/catalogue';
-import type { Passage, SceneAPI, Vue } from './adv/scene';
+import type { Bilan, Passage, SceneAPI, Vue } from './adv/scene';
+import BilanDeraillement from './BilanDeraillement';
 import type { TypeTraversee } from './adv/traversee';
 
 const Traversee3D = lazy(() => import('./Traversee3D'));
@@ -95,6 +96,7 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
   const [sansWebGL, setSansWebGL] = useState(false);
   const [trainEnCours, setTrainEnCours] = useState(false);
   const [deraille, setDeraille] = useState(false);
+  const [bilan, setBilan] = useState<Bilan | null>(null);
   const [kmh, setKmh] = useState(30);
   const [enclenche, setEnclenche] = useState(true);
   const [signalOuvert, setSignalOuvert] = useState(false);
@@ -132,6 +134,10 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
           signal: setSignalOuvert,
           train: setTrainEnCours,
           deraille: setDeraille,
+          bilan: (b) => {
+            setBilan(b);
+            if (b) { setOnglet('train'); setPanneau(true); }
+          },
         }, CONFIG_DEFAUT);
         api.current = scene;
         scene.surligner('aiguille');
@@ -376,6 +382,7 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
                 <label className="case">
                   <input type="checkbox" checked={boulon} onChange={(e) => poserBoulon(e.target.checked)} disabled={sansWebGL || trainEnCours} /> Boulon de calage posé
                 </label>
+                {bilan && <BilanDeraillement bilan={bilan} voir={() => api.current?.voirPointDeMontee()} />}
                 <div className="actions">
                   {meca.avarie && <button className="puce" onClick={() => api.current?.reparer()} disabled={desactive}>Remise en état (agent d’entretien)</button>}
                   {deraille && <button className="puce" onClick={() => api.current?.relever()} disabled={occupe}>Relever le train</button>}
