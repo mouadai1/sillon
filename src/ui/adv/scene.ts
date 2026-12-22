@@ -1335,11 +1335,6 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     if (boulonPose) return rappels.message('Boulon de calage posé : l’aiguille est immobilisée. Retirez-le avant toute manœuvre.', true);
     if (meca.avarie) return rappels.message('Aiguille talonnée : verrou et tringlerie endommagés. Elle reste en dérangement jusqu’à la remise en état par l’agent d’entretien.', true);
     if (cfg.verrou === 'tringle1960' && meca.lang > 0.02) return rappels.message('Verrou de tringle lancé : la languette tient la tringle spéciale. Retirez d’abord le verrou (touchez le verrou ou son levier rouge).', true);
-    if (!passage && camera.position.distanceTo(controls.target) > 7 && !coupe) {
-      definirCoupe(false);
-      voler(new THREE.Vector3(-2.2, 2.6, 3.2), new THREE.Vector3(1.6, 0, -0.2));
-      rappels.vue?.('pointe');
-    }
     rappels.message(aLaMain ? 'Manœuvre à la main : la manivelle entraîne le mécanisme. Après manœuvre, s’assurer que l’aiguille a obéi et qu’elle colle (S6A art. 210).' : null);
     manivelle.visible = aLaMain && cfg.commande === 'moteur';
     if (passage) rappels.message('Enclenchement hors service : l’aiguille se manœuvre sous le train !', true);
@@ -1483,9 +1478,6 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       rappels.signal?.(true);
       poser();
     }
-    definirCoupe(false);
-    voler(new THREE.Vector3(-3.5, 3.6, 7.5), new THREE.Vector3(3.5, 0.3, -0.8));
-    rappels.vue?.('pointe');
     if (p === 'talonnage') {
       rappels.message(`Le train arrive EN TALON par la voie ${b0 === 'V' ? 'déviée' : 'directe'}, alors que l’aiguille donne l’autre voie : talonnage.`);
     } else if (p === 'sous-train') {
