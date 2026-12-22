@@ -62,6 +62,19 @@ ouverture en mm à la 1re tringle, ce qui tient l’aiguille, contacts établis,
 vitesse admise en pointe. Les lames pivotent autour du talon articulé et la
 file de roulement de l’itinéraire donné est surlignée de la pointe au cœur.
 
+Chaque pièce porte son nom (repères des documents de formation) : on la
+touche pour le lire, ou on active « Noms » pour nommer tout ce qui entoure le
+point regardé. VCC I 58 complet (bâti 1, table 1a, tôle d’assise 2, boulon
+creux 4, pièce de verrouillage 7, capot 15, targette 16, volet 17, C 18, main
+19, tête 20, galet 21, axe 22), verrou de tringle 1960 (socle, plateau,
+secteur, guide), appareil d’attaque et de calage 1950 (commande de calage,
+balancier, fourche, échancrure), levier « I » à crans (flasques, verrou,
+contre-poignée) avec toc, Saxby (rappel à ressorts, Mégiflex, lisse), appareil
+« L » à contrepoids (lentille, broche, serrure à agrafe), coussinets de
+glissement, butées et crapauds de butée, entretoises de talon, tringles à
+chapes et pattes d’écartement, selles et tire-fonds, contre-rails avec
+supports et entretoises de liaison, lacunes du cœur.
+
 Un train (locotracteur et wagon, huit essieux) se joue en pointe, en talon, en
 talonnage (non talonnable, TNR, TR) et à 30–160 km/h : sans verrou au-delà de
 40 km/h, la lame décolle et le train déraille (illustration du livret § 32.1).

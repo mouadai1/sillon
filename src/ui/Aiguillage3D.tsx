@@ -65,6 +65,9 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
   const [enclenche, setEnclenche] = useState(true);
   const [signalOuvert, setSignalOuvert] = useState(false);
   const [onglet, setOnglet] = useState<Onglet>('equipement');
+  const [noms, setNoms] = useState(false);
+  const [piece, setPiece] = useState<string | null>(null);
+  const [typeAig, setTypeAig] = useState<'flexibles' | 'articulees'>('flexibles');
   const [panneau, setPanneau] = useState(grand);
   const panneauRef = useRef(panneau);
   panneauRef.current = panneau;
@@ -85,19 +88,22 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
           },
           choisir: (c) => {
             setChoisi(c);
+            setPiece(null);
             if (panneauRef.current) setOnglet('pieces');
           },
           message: (t, grave = false) => setMessage(t ? { t, grave } : null),
           occupe: setOccupe,
           vue: setVue,
+          piece: setPiece,
           signal: setSignalOuvert,
           train: setTrainEnCours,
           deraille: setDeraille,
         }, CONFIG_DEFAUT);
         api.current = scene;
         scene.surligner('aiguille');
-      } catch {
+      } catch (e) {
         // Pas de WebGL : les réglages, l’état et les fiches restent utilisables.
+        console.error(e);
         setSansWebGL(true);
       }
     });
@@ -132,6 +138,8 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
   };
   const basculerEcorche = () => { api.current?.ecorche(!ecorche); setEcorche(!ecorche); };
   const basculerRalenti = () => { api.current?.ralenti(!ralenti); setRalenti(!ralenti); };
+  const basculerNoms = () => { api.current?.noms(!noms); setNoms(!noms); };
+  const choisirAiguilles = (t: 'flexibles' | 'articulees') => { setTypeAig(t); api.current?.aiguilles(t); };
   const poserBoulon = (b: boolean) => { setBoulon(b); api.current?.boulon(b); };
   const jouerTrain = (x: Passage | 'sous-train') => {
     api.current?.jouerTrain(x);
@@ -227,6 +235,7 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
           <span className="sep" />
           <button className={`puce ${ecorche ? 'actif' : ''}`} onClick={basculerEcorche} disabled={sansWebGL} aria-pressed={ecorche}>Écorché</button>
           <button className={`puce ${ralenti ? 'actif' : ''}`} onClick={basculerRalenti} disabled={sansWebGL} aria-pressed={ralenti}>Ralenti</button>
+          <button className={`puce ${noms ? 'actif' : ''}`} onClick={basculerNoms} disabled={sansWebGL} aria-pressed={noms}>Noms</button>
         </nav>
       </div>
 
@@ -245,6 +254,11 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
                 <Rangee titre="Verrouillage" choix={VERROUS} valeur={config.verrou} changer={(v) => changer('verrou', v)} bloque={occupe || trainEnCours} />
                 <Rangee titre="Contrôleur" choix={CONTROLEURS} valeur={config.controleur} changer={(v) => changer('controleur', v)} bloque={occupe || trainEnCours} />
                 <Rangee titre="Talonnage" choix={TALONS} valeur={config.talon} changer={(v) => changer('talon', v)} bloque={occupe || trainEnCours} />
+                <Rangee titre="Aiguilles" choix={[
+                  { id: 'flexibles', nom: 'Flexibles à talon encastré', court: 'Flexibles, talon encastré', texte: '' },
+                  { id: 'articulees', nom: 'Articulées', court: 'Articulées (pattes d’articulation)', texte: '' },
+                ]} valeur={typeAig} changer={choisirAiguilles} bloque={occupe || trainEnCours} />
+                <p className="doux petit-texte">Les aiguilles flexibles à talon encastré sont les plus utilisées : la lame fléchit, son talon est tenu par des entretoises. L’aiguille articulée pivote sur ses pattes d’articulation.</p>
                 {note && <p className="note-aig">{note}</p>}
                 {[COMMANDES.find((c) => c.id === config.commande)!, VERROUS.find((c) => c.id === config.verrou)!,
                   CONTROLEURS.find((c) => c.id === config.controleur)!, TALONS.find((c) => c.id === config.talon)!].map((c) => (
@@ -360,7 +374,9 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
 
             {onglet === 'pieces' && (
               <>
+                <p className="doux petit-texte">Touchez n’importe quelle pièce dans la vue : son nom s’affiche. Le bouton « Noms » nomme tout ce qui est autour du point regardé.</p>
                 <div className="fiche fiche-choisie">
+                  {piece && <p className="piece-touchee">Pièce touchée : <strong>{piece}</strong></p>}
                   <h4>{fiche.nom}</h4>
                   <p>{fiche.texte}</p>
                   <div className="fiche-pied">

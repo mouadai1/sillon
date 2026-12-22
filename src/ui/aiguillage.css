@@ -132,3 +132,6 @@
   .adv.panneau-ouvert .adv-legende,.adv.panneau-ouvert .adv-vues{display:none}
 }
 @media (prefers-reduced-motion:reduce){.adv-toast{animation:none}}
+.etiq.bulle{background:#2a1d4df2;border-color:var(--accent);color:#fff;font-size:13px;padding:4px 10px;max-width:320px;white-space:normal;text-align:center;box-shadow:0 4px 18px #0008;z-index:2}
+.etiq.nom-piece{font-size:11px;font-weight:600;background:#0a1719cc;border-color:#3d6a73;color:#dfeee9;padding:1px 6px}
+.piece-touchee{margin:0 0 6px;font-size:13px;color:#d9c6ff}

@@ -6,9 +6,10 @@
 // sur téléphone ; les cotes affichées (mm) sont celles du livret.
 
 import * as THREE from 'three';
+import { creerAttaque50, creerLevierI, creerLevierL, creerSaxby, creerVcc, creerVerrou60, nommer, VCC, type Kit } from './pieces';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  ACTION, analyser, enclenchementDe, mecaInitiale, presents, sequence, sequenceVerrou, signalOuvrable,
+  ACTION, analyser, enclenchementDe, FICHES, mecaInitiale, presents, sequence, sequenceVerrou, signalOuvrable,
   type Composant, type Config, type Meca, type Phase, type Var,
 } from './catalogue';
 
@@ -34,8 +35,9 @@ const smax = (a: number, b: number, e = 0.03) => (a + b + Math.sqrt((a - b) ** 2
 const smin = (a: number, b: number, e = 0.01) => (a + b - Math.sqrt((a - b) ** 2 + e * e)) / 2;
 const hw = (x: number) => 0.006 + 0.029 * Math.min(1, Math.max(0, x) / 2.2);  // demi-champignon de la lame
 const off = (x: number) => 0.036 + hw(x);
-// Aiguille à talon articulé (pattes d’articulation) : la lame pivote tout entière autour du talon.
-const dOuv = (x: number) => OUV * Math.max(0, 1 - x / LB);
+// Aiguilles flexibles à talon encastré (les plus courantes : la lame fléchit) ou articulées (elle pivote au talon).
+let EXPO = 1.3;
+const dOuv = (x: number) => OUV * Math.pow(Math.max(0, 1 - x / LB), EXPO);
 /** Axe de la lame gauche (droite, voie directe) et de la lame droite (courbe, voie déviée). */
 const latG = (x: number, s: number) => G / 2 + f(x) - smax(f(x), off(x)) - s * dOuv(x);
 const latD = (x: number, s: number) => -G / 2 + smax(f(x), off(x)) + (1 - s) * dOuv(x);
@@ -119,6 +121,7 @@ export interface Rappels {
   message: (t: string | null, grave?: boolean) => void;
   occupe: (b: boolean) => void;
   vue?: (v: Vue) => void;
+  piece?: (nom: string) => void;
   signal?: (ouvert: boolean) => void;
   train?: (b: boolean) => void;
   deraille?: (b: boolean) => void;
@@ -133,6 +136,8 @@ export interface SceneAPI {
   enclenchement: (b: boolean) => void;
   relever: () => void;
   signal: () => void;
+  noms: (b: boolean) => void;
+  aiguilles: (t: 'flexibles' | 'articulees') => void;
   boulon: (b: boolean) => void;
   reparer: () => void;
   surligner: (c: Composant | null) => void;
@@ -247,7 +252,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   sol.receiveShadow = true;
   scene.add(sol);
   const ballast = bloc(XMIN - 2, XMAX + 2, -G / 2 - 1.9, G / 2 + f(XMAX) + 2.4, -0.33, -0.08, M.ballast);
-  ajouter(ballast, 'traverses');
+  ajouter(nommer(ballast, 'Ballast'), 'traverses');
   ballast.castShadow = false;
 
   const positionsTraverses: { x: number; l0: number; l1: number }[] = [];
@@ -268,9 +273,9 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   });
   traverses.castShadow = true;
   traverses.receiveShadow = true;
-  ajouter(traverses, 'traverses');
+  ajouter(nommer(traverses, 'Traverse'), 'traverses');
   // Pièce de bois 3A sous les VCC
-  ajouter(bloc(X_VCC - 0.13, X_VCC + 0.13, -G / 2 - 1.3, G / 2 + 1.3, -0.16, 0, M.bois), 'traverses');
+  ajouter(nommer(bloc(X_VCC - 0.13, X_VCC + 0.13, -G / 2 - 1.3, G / 2 + 1.3, -0.16, 0, M.bois), 'Pièce de bois 3A (2600 × 350 × 150) sous les verrous — ballast 60 mm sous son dessus'), 'traverses');
 
   // ---------------------------------------------------------------- Rails
   const rail = (x0: number, x1: number, lat: (x: number) => number, c: Composant, m = M.rail) => {
@@ -280,19 +285,19 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     r.receiveShadow = true;
     return ajouter(r, c);
   };
-  rail(XMIN, XMAX, () => -G / 2, 'contre-aiguille');
-  rail(XMIN, XMAX, (x) => G / 2 + f(x), 'contre-aiguille');
+  nommer(rail(XMIN, XMAX, () => -G / 2, 'contre-aiguille'), 'Contre-aiguille de droite — partie usinée pour recevoir l’aiguille');
+  nommer(rail(XMIN, XMAX, (x) => G / 2 + f(x), 'contre-aiguille'), 'Contre-aiguille de gauche — partie usinée pour recevoir l’aiguille');
   const FLANC = 0.117;
   const railA = (x: number) => smax(G / 2, -G / 2 + f(x) + FLANC, 0.012);     // file directe gauche → patte de lièvre
   const railB = (x: number) => smin(-G / 2 + f(x), G / 2 - FLANC, 0.012);     // file déviée droite → patte de lièvre
-  rail(LB, XC - 1.4, railA, 'intermediaires');
-  rail(LB, XC - 1.4, railB, 'intermediaires');
-  rail(XC - 1.4, XC + 2.6, railA, 'pattes');
-  rail(XC - 1.4, XC + 2.6, railB, 'pattes');
-  rail(XC + 0.12, XC + 4, () => G / 2, 'coeur', M.coeur);
-  rail(XC + 0.12, XC + 4, (x) => -G / 2 + f(x), 'coeur', M.coeur);
-  rail(XC + 4, XMAX, () => G / 2, 'intermediaires');
-  rail(XC + 4, XMAX, (x) => -G / 2 + f(x), 'intermediaires');
+  nommer(rail(LB, XC - 1.4, railA, 'intermediaires'), 'Rail intermédiaire droit (voie directe)');
+  nommer(rail(LB, XC - 1.4, railB, 'intermediaires'), 'Rail intermédiaire courbe (voie déviée)');
+  nommer(rail(XC - 1.4, XC + 2.6, railA, 'pattes'), 'Patte de lièvre — porte la roue au droit de la lacune');
+  nommer(rail(XC - 1.4, XC + 2.6, railB, 'pattes'), 'Patte de lièvre — porte la roue au droit de la lacune');
+  nommer(rail(XC + 0.12, XC + 4, () => G / 2, 'coeur', M.coeur), 'Cœur de croisement — branche de la voie directe');
+  nommer(rail(XC + 0.12, XC + 4, (x) => -G / 2 + f(x), 'coeur', M.coeur), 'Cœur de croisement — branche de la voie déviée');
+  nommer(rail(XC + 4, XMAX, () => G / 2, 'intermediaires'), 'Rail de la voie directe');
+  nommer(rail(XC + 4, XMAX, (x) => -G / 2 + f(x), 'intermediaires'), 'Rail de la voie déviée');
   {
     // Pointe de cœur : remplissage entre les deux branches
     const forme = new THREE.Shape();
@@ -304,22 +309,64 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const nez = new THREE.Mesh(g, M.coeur);
     nez.rotation.x = Math.PI / 2;
     nez.position.y = YR;
-    ajouter(nez, 'coeur');
+    ajouter(nommer(nez, 'Pointe de cœur (cœur monobloc en acier au manganèse ou rails assemblés)'), 'coeur');
+    // Lacunes : la file est interrompue pour laisser passer le boudin de l’autre file
+    for (const l of [G / 2 + 0.06, G / 2 - 0.06]) {
+      const lac = bloc(XC - 0.7, XC + 0.1, l - 0.02, l + 0.02, YR - 0.002, YR, new THREE.MeshBasicMaterial({ color: '#ff8a65', transparent: true, opacity: 0.55 }));
+      ajouter(nommer(lac, 'Lacune — interruption inévitable de la file, le boudin y passe'), 'coeur');
+    }
   }
-  rail(XC - 2.5, XC + 2.5, () => -G / 2 + FLANC, 'contre-rails');
-  rail(XC - 2.5, XC + 2.5, (x) => G / 2 + f(x) - FLANC, 'contre-rails');
+  nommer(rail(XC - 2.5, XC + 2.5, () => -G / 2 + FLANC, 'contre-rails'), 'Contre-rail (voie directe) — usiné, surélevé, guide la face arrière de la roue');
+  nommer(rail(XC - 2.5, XC + 2.5, (x) => G / 2 + f(x) - FLANC, 'contre-rails'), 'Contre-rail (voie déviée) — usiné, surélevé, guide la face arrière de la roue');
+  // Supports de contre-rail (50 SM / 50 SL) et entretoises de liaison
+  for (const x of [XC - 1.8, XC, XC + 1.8]) {
+    for (const [lr, lcr] of [[-G / 2, -G / 2 + FLANC], [G / 2 + f(x), G / 2 + f(x) - FLANC]] as const) {
+      const sg = Math.sign(lcr - lr);
+      ajouter(nommer(bloc(x - 0.11, x + 0.11, lr - sg * 0.12, lcr + sg * 0.06, 0, Y0, M.fonte), 'Support de contre-rail (type 50 SM / 50 SL)'), 'contre-rails');
+      ajouter(nommer(bloc(x - 0.06, x + 0.06, lr + sg * 0.01, lcr - sg * 0.01, Y0 + 0.05, Y0 + 0.11, M.acierFonce), 'Entretoise de liaison (contre-rail – rail)'), 'contre-rails');
+    }
+  }
 
   // Lames (géométrie recalculée à chaque mouvement)
   const meca: Meca = mecaInitiale(config0);
   const lameG = balayer(60, 0, LB, (x) => latG(x, meca.s), profilLame);
   const lameD = balayer(60, 0, LB, (x) => latD(x, meca.s), profilLame, true);
-  for (const l of [lameG, lameD]) {
+  [lameG, lameD].forEach((l, i) => {
     const o = new THREE.Mesh(l.geo, M.lame);
     o.castShadow = true;
-    ajouter(o, 'aiguille');
-  }
+    ajouter(nommer(o, i ? 'Aiguille de droite (lame courbe) — donne la voie déviée quand elle est appliquée' : 'Aiguille de gauche (lame droite) — donne la voie directe quand elle est appliquée'), 'aiguille');
+  });
 
-  // Coussinets de glissement, crapauds, butées, entretoises, pattes d’articulation
+  // Selles sous les rails de la voie courante, tire-fonds (instanciés : peu coûteux)
+  const selles: THREE.Matrix4[] = [];
+  const tirefonds: THREE.Matrix4[] = [];
+  const posee = (x: number, l: number, y: number, sx: number, sy: number, sz: number, liste: THREE.Matrix4[]) =>
+    liste.push(new THREE.Matrix4().compose(V(x, l, y), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)));
+  for (const t of positionsTraverses) {
+    const files: number[] = [];
+    if (t.x < -0.25) files.push(-G / 2, G / 2);
+    else if (t.x > LB + 0.35) {
+      files.push(-G / 2, G / 2 + f(t.x));
+      if (t.x < XC - 1.2) files.push(G / 2, -G / 2 + f(t.x));
+      else if (t.x > XC + 2.8) files.push(G / 2, -G / 2 + f(t.x));
+    }
+    for (const l of files) {
+      if (Math.abs(l - (t.l0 + t.l1) / 2) > (t.l1 - t.l0) / 2) continue;
+      posee(t.x, l, Y0 / 2, 0.2, Y0, 0.34, selles);
+      for (const s2 of [-1, 1]) posee(t.x, l + s2 * 0.12, Y0 + 0.012, 0.03, 0.025, 0.03, tirefonds);
+    }
+  }
+  const instancier = (liste: THREE.Matrix4[], m: THREE.Material, c: Composant, nom: string, geo: THREE.BufferGeometry = new THREE.BoxGeometry(1, 1, 1)) => {
+    const im = new THREE.InstancedMesh(geo, m, Math.max(1, liste.length));
+    liste.forEach((mx, i) => im.setMatrixAt(i, mx));
+    im.receiveShadow = true;
+    ajouter(nommer(im, nom), c);
+    return im;
+  };
+  instancier(selles, M.fonte, 'traverses', 'Selle normale (sous le rail de la voie courante)');
+
+  // Coussinets de glissement (acier moulé) : ils portent aiguille et contre-aiguille
+  const tfAiguillage: THREE.Matrix4[] = [];
   for (const t of positionsTraverses) {
     if (t.x < -0.2 || t.x > LB + 0.3) continue;
     for (const sigma of [1, -1]) {
@@ -327,39 +374,62 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       const sl = sigma > 0 ? latG(t.x, 0) : latD(t.x, 1);
       const interieur = sl - sigma * (0.06 + dOuv(t.x) + 0.06);
       const g = new THREE.Group();
-      g.add(bloc(t.x - 0.11, t.x + 0.11, st + sigma * 0.16, interieur, 0, Y0, M.fonte));
-      g.add(bloc(t.x - 0.1, t.x + 0.1, st - sigma * 0.078, interieur, Y0, Y0 + 0.032, M.plaque));
-      g.add(bloc(t.x - 0.05, t.x + 0.05, st + sigma * 0.07, st + sigma * 0.13, Y0, Y0 + 0.03, M.fonte));
+      g.add(nommer(bloc(t.x - 0.11, t.x + 0.11, st + sigma * 0.16, interieur, 0, Y0, M.fonte), 'Coussinet de glissement en acier moulé'));
+      g.add(nommer(bloc(t.x - 0.1, t.x + 0.1, st - sigma * 0.078, interieur, Y0, Y0 + 0.032, M.plaque), 'Plaque de glissement — le patin de l’aiguille y glisse'));
+      g.add(nommer(bloc(t.x - 0.05, t.x + 0.05, st + sigma * 0.07, st + sigma * 0.13, Y0, Y0 + 0.03, M.fonte), 'Crapaud — serre le patin de la contre-aiguille'));
       ajouter(g, 'coussinets');
+      for (const l of [st + sigma * 0.14, interieur + sigma * 0.03]) for (const dx of [-0.06, 0.06]) posee(t.x + dx, l, Y0 + 0.012, 0.03, 0.025, 0.03, tfAiguillage);
     }
   }
-  for (const x of [1.2, 2.4, 3.6, 4.8]) {
+  instancier([...tirefonds, ...tfAiguillage], M.acierFonce, 'traverses', 'Tire-fond', new THREE.CylinderGeometry(0.6, 0.6, 1, 6));
+  // Butées (fixées sur l’âme de la contre-aiguille) et crapauds de butée
+  for (const x of [1.2, 2.4, 3.6, 4.8, 6.0]) {
     for (const sigma of [1, -1]) {
       const st = sigma > 0 ? G / 2 + f(x) : -G / 2;
       const sl = sigma > 0 ? latG(x, 0) : latD(x, 1);
       const dist = Math.abs(st - sl);
-      ajouter(bloc(x - 0.07, x + 0.07, st - sigma * 0.0085, st - sigma * (dist - 0.009), Y0 + 0.07, Y0 + 0.11, M.acierFonce), 'butees');
+      ajouter(nommer(bloc(x - 0.07, x + 0.07, st - sigma * 0.0085, st - sigma * (dist - 0.009), Y0 + 0.07, Y0 + 0.11, M.acierFonce), 'Butée — la lame appliquée s’y appuie : pas de fléchissement au passage des trains'), 'butees');
+      ajouter(nommer(bloc(x - 0.04, x + 0.04, st + sigma * 0.08, st + sigma * 0.13, Y0, Y0 + 0.04, M.fonte), 'Crapaud de butée'), 'butees');
     }
   }
-  for (const x of [LB - 1.1, LB - 0.55]) {
+  // Talon : flexibles à talon encastré (entretoises de talon) ou articulées (pattes d’articulation)
+  const talonEncastre = new THREE.Group();
+  for (const x of [LB - 1.2, LB - 0.6, LB]) {
     for (const sigma of [1, -1]) {
       const st = sigma > 0 ? G / 2 + f(x) : -G / 2;
       const sl = sigma > 0 ? latG(x, 0) : latD(x, 0);
-      ajouter(bloc(x - 0.09, x + 0.09, st - sigma * 0.0085, sl + sigma * 0.008, Y0 + 0.06, Y0 + 0.12, M.acierFonce), 'entretoises');
+      const e = new THREE.Group();
+      e.add(bloc(x - 0.1, x - 0.07, st - sigma * 0.0085, sl + sigma * 0.008, Y0 + 0.05, Y0 + 0.13, M.acierFonce));
+      e.add(bloc(x + 0.07, x + 0.1, st - sigma * 0.0085, sl + sigma * 0.008, Y0 + 0.05, Y0 + 0.13, M.acierFonce));
+      e.add(bloc(x - 0.1, x + 0.1, st - sigma * 0.0085, sl + sigma * 0.008, Y0 + 0.08, Y0 + 0.1, M.acierFonce));
+      talonEncastre.add(nommer(e, sigma > 0 ? 'Entretoise de talon de l’aiguille droite (acier moulé)' : 'Entretoise de talon de l’aiguille courbe (acier moulé)'));
+      const pl = bloc(x - 0.11, x + 0.11, sl + sigma * 0.009, sl + sigma * 0.02, Y0 + 0.06, Y0 + 0.12, M.acier);
+      talonEncastre.add(nommer(pl, 'Plaque d’entretoise'));
     }
   }
+  ajouter(talonEncastre, 'entretoises');
+  const talonArticule = new THREE.Group();
   for (const sigma of [1, -1]) {
     const l = sigma > 0 ? latG(LB, 0) : latD(LB, 0);
-    for (const cote of [1, -1]) ajouter(bloc(LB - 0.3, LB + 0.3, l + cote * 0.009, l + cote * 0.021, Y0 + 0.06, Y0 + 0.13, M.acierFonce), 'talon');
+    for (const cote of [1, -1]) talonArticule.add(nommer(bloc(LB - 0.3, LB + 0.3, l + cote * 0.009, l + cote * 0.021, Y0 + 0.06, Y0 + 0.13, M.acierFonce), 'Patte d’articulation (talon articulé)'));
+    const axeT = cyl(0.014, 0.08, M.plaque, 10);
+    axeT.position.copy(V(LB, l, Y0 + 0.095));
+    talonArticule.add(nommer(axeT, 'Axe d’articulation du talon'));
   }
+  ajouter(talonArticule, 'talon');
 
   // ---------------------------------------------------------------- Tringles d’écartement
-  const tringle = (x: number, c: Composant) => {
-    const t = barre(0.018, M.acier);
-    ajouter(t, c);
-    return { t, x };
+  // Acier forgé, rond de 35 mm ; chapes aux extrémités, pattes d’écartement sur les lames.
+  const tringle = (x: number, c: Composant, nom: string, oreille: boolean) => {
+    const corps = barre(0.0175, M.acier);
+    ajouter(nommer(corps, nom), c);
+    const chapes = [0, 1].map(() => ajouter(nommer(boite(0.06, 0.05, 0.07, M.acier), 'Chape de la tringle'), c));
+    const pattes = [0, 1].map(() => ajouter(nommer(boite(0.09, 0.06, 0.025, M.acierFonce), 'Patte d’écartement (boulonnée sur l’âme de la lame)'), c));
+    const manchon = ajouter(nommer(cyl(0.026, 0.09, M.acierFonce, 10), 'Manchon de réglage'), c);
+    const or = oreille ? ajouter(nommer(boite(0.08, 0.02, 0.07, M.acier), 'Oreille — la tringle de manœuvre s’y attelle'), c) : null;
+    return { corps, chapes, pattes, manchon, or, x };
   };
-  const tringles = [tringle(X_T1, 'tringle1'), tringle(X_T2, 'tringle2')];
+  const tringles = [tringle(X_T1, 'tringle1', '1re tringle d’écartement « à oreille »', true), tringle(X_T2, 'tringle2', '2e tringle d’écartement', false)];
   // Tringle spéciale du verrou 1960 : trois tronçons, deux encoches.
   const speciale = new THREE.Group();
   const tronconsSp = [0, 1, 2].map(() => {
@@ -367,75 +437,37 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     speciale.add(b);
     return b;
   });
-  ajouter(speciale, 'speciale');
+  ajouter(nommer(speciale, 'Tringle spéciale (à la place de la 1re tringle) — une encoche par position'), 'speciale');
 
-  // ---------------------------------------------------------------- VCC (un par aiguille)
-  interface Vcc { sigma: number; main: THREE.Mesh; c: THREE.Group; bras: THREE.Mesh; piston: THREE.Mesh; came: THREE.Mesh; lampes: THREE.Mesh[] }
-  const vccs: Vcc[] = [];
-  const pivotW = (sigma: number) => {
-    const l = sigma > 0 ? latG(X_VCC, meca.s) : latD(X_VCC, meca.s);
-    return sigma * l - G / 2 + 0.3 + EXT;
-  };
-  const EXT = dOuv(X_VCC) - 0.152;                          // le bâti s’allonge avec l’ouverture affichée
-  const W_VERR = 0.315 + EXT;                              // tête du C : chambre de verrouillage
-  const W_CAL = 0.315 - dOuv(X_VCC);                       // tête du C : chambre de calage
+  // ---------------------------------------------------------------- VCC I 58 (un par aiguille)
   const lampe = (couleur = '#3b4a4f') => {
     const m = new THREE.MeshStandardMaterial({ color: couleur, emissive: '#000000', roughness: 0.4 });
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8), m);
-    return s;
+    return new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8), m);
   };
+  const lampeEtat = (l: THREE.Mesh, on: boolean, couleur = '#52d273') => {
+    const m = l.material as THREE.MeshStandardMaterial;
+    m.color.set(on ? couleur : '#3b4a4f');
+    m.emissive.set(on ? couleur : '#000000');
+    m.emissiveIntensity = on ? 1.4 : 0;
+  };
+  const kit: Kit = {
+    V, bloc, boite, cyl, barre, tendre, ajouter, lampe, mat, scene,
+    lampeEtat,
+    M: M as unknown as Record<string, THREE.Material>,
+  };
+  const wDe = (sigma: number, s: number) => (sigma > 0 ? latG(X_VCC, s) : -latD(X_VCC, s)) - G / 2;
+  const vccs = [1, -1].map((sigma) => ({
+    sigma,
+    v: creerVcc(kit, sigma, X_VCC, G, wDe(sigma, sigma > 0 ? 0 : 1), wDe(sigma, sigma > 0 ? 1 : 0), Y0),
+  }));
   for (const sigma of [1, -1]) {
-    const x0 = X_VCC - 0.12;
-    const x1 = X_VCC + 0.12;
-    const L = (w: number) => latW(sigma, w, X_VCC);
-    const bati = new THREE.Group();
-    bati.add(bloc(x0 - 0.02, x1 + 0.02, L(-0.32), L(0.42 + EXT), -0.012, 0, M.acierFonce));          // tôle d’assise
-    bati.add(bloc(x0, x1, L(0.08), L(0.42 + EXT), 0, 0.014, M.fonte));                               // fond
-    bati.add(bloc(x0, x0 + 0.02, L(0.08), L(0.42 + EXT), 0, 0.1, M.fonte));                          // parois
-    bati.add(bloc(x1 - 0.02, x1, L(0.08), L(0.42 + EXT), 0, 0.1, M.fonte));
-    bati.add(bloc(x0, x1, L(0.4 + EXT), L(0.42 + EXT), 0, 0.1, M.fonte));
-    bati.add(bloc(x0 + 0.02, x1 - 0.02, W_CAL + 0.035 > 0 ? L(W_CAL + 0.035) : L(0.15), L(W_CAL + 0.06), 0, 0.075, M.fonte)); // cloison de la chambre de calage
-    bati.add(bloc(x0 + 0.02, x1 - 0.02, L(W_CAL + 0.06), L(W_VERR - 0.045), 0, 0.03, M.fonte)); // couloir (plancher)
-    ajouter(bati, 'vcc');
-    const piece = bloc(x0 + 0.02, x1 - 0.02, L(W_VERR - 0.045), L(W_VERR - 0.02), 0, 0.075, M.bronze);
-    ajouter(piece, 'piece-verrou');
-    const capot = bloc(x0 - 0.005, x1 + 0.005, L(0.075), L(0.425 + EXT), 0.1, 0.13, M.capot);
-    ajouter(capot, 'vcc');
-    ajouter(bloc(x0 + 0.03, x1 - 0.03, L(-0.32), L(-0.06), -0.004, 0.002, M.fourrure), 'patte-glissement');
-    // Main (solidaire de la lame) et C
-    const main = boite(0.05, 0.012, 1, M.acier);
-    ajouter(main, 'c-main');
-    const c = new THREE.Group();
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 16, Math.PI * 1.25), M.cee);
-    arc.rotation.y = Math.PI / 2;
-    arc.position.set(0, 0, 0);
-    const tete = boite(0.06, 0.03, 0.022, M.cee);
-    tete.position.set(0, -0.035, -sigma * 0.06);
-    const galet = cyl(0.012, 0.07, M.fonte, 12);
-    galet.rotation.z = Math.PI / 2;
-    galet.position.set(0, -0.012, -sigma * 0.06);
-    c.add(arc, tete, galet);
-    ajouter(c, 'c-main');
-    const bras = barre(0.008, M.cee);
-    ajouter(bras, 'c-main');
-    // Contrôleur de VCC 1980, sur le bâti
-    const ctrl = new THREE.Group();
-    ctrl.add(bloc(X_VCC - 0.07, X_VCC + 0.07, L(0.43 + EXT), L(0.55 + EXT), 0.01, 0.13, M.capot));
-    ajouter(ctrl, 'ctrl-vcc');
-    const piston = barre(0.007, M.plaque);
-    ajouter(piston, 'ctrl-vcc');
-    const came = cyl(0.028, 0.02, M.bronze, 10);
-    came.rotation.z = Math.PI / 2;
-    came.position.copy(V(X_VCC, L(0.49 + EXT), 0.07));
-    ajouter(came, 'ctrl-vcc');
-    const lampes = [lampe(), lampe()];
-    lampes[0].position.copy(V(X_VCC - 0.03, L(0.5 + EXT), 0.14));
-    lampes[1].position.copy(V(X_VCC + 0.03, L(0.5 + EXT), 0.14));
-    lampes.forEach((l) => ajouter(l, 'ctrl-vcc'));
-    vccs.push({ sigma, main, c, bras, piston, came, lampes });
+    const wa = wDe(sigma, sigma > 0 ? 0 : 1);
+    const wo = wDe(sigma, sigma > 0 ? 1 : 0);
+    const pl = bloc(X_VCC - 0.05, X_VCC + 0.05, latW(sigma, wo - 0.12), latW(sigma, wa - 0.02), -0.004, 0.003, M.fourrure);
+    ajouter(nommer(pl, 'Patte de glissement à fourrure synthétique — porte l’aiguille par la main pendant sa course'), 'patte-glissement');
   }
   const accouplement = barre(0.014, M.acier);
-  ajouter(accouplement, 'accouplement');
+  ajouter(nommer(accouplement, 'Tringle d’accouplement des ensembles C-main (réglée selon la température)'), 'accouplement');
 
   // ---------------------------------------------------------------- Paulvé 1973 (G et D)
   interface Paulve { sigma: number; bielle: THREE.Mesh; came: THREE.Mesh; lampes: THREE.Mesh[] }
@@ -443,90 +475,62 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   for (const sigma of [1, -1]) {
     const L = (w: number) => latW(sigma, w);
     const g = new THREE.Group();
-    g.add(bloc(-0.42, -0.18, L(0.24), L(0.5), 0, 0.14, M.capot));
-    g.add(bloc(-0.45, -0.15, L(0.22), L(0.52), -0.02, 0, M.fonte));
+    g.add(nommer(bloc(-0.42, -0.18, L(0.24), L(0.5), 0, 0.14, M.capot), `Contrôleur conduit Paulvé 1973 — ${sigma > 0 ? 'EG 50 P' : 'ED 50 P'} (pose extérieure, en pointe), capot cadenassable`));
+    g.add(nommer(bloc(-0.45, -0.15, L(0.22), L(0.52), -0.02, 0, M.fonte), 'Équerre de fixation du contrôleur'));
     ajouter(g, 'paulve');
     const came = cyl(0.035, 0.02, M.bronze, 8);
     came.position.copy(V(-0.3, L(0.37), 0.07));
-    ajouter(came, 'paulve');
+    ajouter(nommer(came, 'Came du contrôleur Paulvé (tourne avec l’axe de came)'), 'paulve');
     const bielle = barre(0.007, M.acier);
-    ajouter(bielle, 'paulve');
+    ajouter(nommer(bielle, 'Bielle — la ferrure de pointe de l’aiguille fait tourner l’axe de came (« conduit »)'), 'paulve');
     const lampes = [lampe(), lampe()];
     lampes[0].position.copy(V(-0.34, L(0.37), 0.155));
     lampes[1].position.copy(V(-0.26, L(0.37), 0.155));
-    lampes.forEach((l) => ajouter(l, 'paulve'));
+    ajouter(nommer(lampes[0], 'Contacts d’application 1-2 et 5-6 (5 à 6 mm)'), 'paulve');
+    ajouter(nommer(lampes[1], 'Contacts d’ouverture 3-4 et 7-8 (72 à 75 mm)'), 'paulve');
     paulves.push({ sigma, bielle, came, lampes });
   }
 
-  // ---------------------------------------------------------------- Verrou de tringle 1960 et contrôleur 1949
-  const verrouCarter = new THREE.Group();
-  verrouCarter.add(bloc(X_VCC - 0.12, X_T1 - 0.12, -0.13, 0.13, 0, 0.05, M.fonte));
-  verrouCarter.add(bloc(X_VCC - 0.12, X_T1 - 0.12, -0.13, 0.13, 0.05, 0.1, M.capot));
-  ajouter(verrouCarter, 'verrou1960');
-  const languette = boite(0.3, 0.022, 0.03, M.jaune);
-  ajouter(languette, 'verrou1960');
+  // ---------------------------------------------------------------- Verrou de tringle indépendant 1960 et contrôleur 1949
+  const LR = (w: number) => latW(-1, w);
+  const xM = () => (cfg.verrou === 'vcc' ? X_ACC : X_T1);
+  const verrou60 = creerVerrou60(kit, X_T1, Y0);
   const tigeVerrou = barre(0.01, M.acier);
-  ajouter(tigeVerrou, 'verrou1960');
-  const levierVerrou = new THREE.Group();
-  levierVerrou.position.copy(V(X_VCC - 0.25, latW(-1, 1.25), 0.1));
-  levierVerrou.add(bloc(-0.08, 0.08, -0.08, 0.08, -0.1, 0.04, M.fonte).translateY(0));
-  const brasVerrou = new THREE.Group();
-  const bv = boite(0.035, 0.7, 0.035, M.rouge);
-  bv.position.y = 0.35;
-  brasVerrou.add(bv);
-  levierVerrou.add(brasVerrou);
-  ajouter(levierVerrou, 'verrou1960');
+  ajouter(nommer(tigeVerrou, 'Transmission rigide du verrou (manœuvre indépendante de l’aiguillage)'), 'verrou1960');
+  const levierVerrou = creerLevierI(kit, X_VCC - 0.9, LR(1.25), '#2f6fb3', 'Levier I du verrou (manœuvre indépendante)', 'verrou1960');
   const c49 = new THREE.Group();
-  c49.add(bloc(X_VCC - 0.1, X_VCC + 0.16, 0.18, 0.34, 0, 0.1, M.capot));
-  ajouter(c49, 'c1949');
+  c49.add(bloc(X_T1 - 0.5, X_T1 - 0.34, 0.2, 0.36, 0, 0.1, M.capot));
+  ajouter(nommer(c49, 'Contrôleur 1949 — dit à distance que le verrou est lancé'), 'c1949');
   const arbre49 = new THREE.Group();
-  arbre49.position.copy(V(X_VCC + 0.03, 0.26, 0.05));
+  arbre49.position.copy(V(X_T1 - 0.42, 0.28, 0.05));
   for (let i = 0; i < 3; i++) {
     const galette = cyl(0.035, 0.01, M.plaque, 6);
     galette.rotation.x = Math.PI / 2;
     galette.position.z = (i - 1) * 0.025;
     arbre49.add(galette);
   }
-  ajouter(arbre49, 'c1949');
+  ajouter(nommer(arbre49, 'Arbre et galettes du contrôleur 1949 (type commutateur 1945)'), 'c1949');
   const fourche = barre(0.006, M.acier);
-  ajouter(fourche, 'c1949');
+  ajouter(nommer(fourche, 'Fourche — entraîne directement l’arbre (pas de bielle) ; téton engagé de 4 mm au moins'), 'c1949');
   const lampes49 = [lampe(), lampe()];
-  lampes49[0].position.copy(V(X_VCC - 0.02, 0.26, 0.115));
-  lampes49[1].position.copy(V(X_VCC + 0.08, 0.26, 0.115));
-  lampes49.forEach((l) => ajouter(l, 'c1949'));
+  lampes49[0].position.copy(V(X_T1 - 0.46, 0.28, 0.115));
+  lampes49[1].position.copy(V(X_T1 - 0.38, 0.28, 0.115));
+  lampes49.forEach((l) => ajouter(nommer(l, 'Circuits du contrôleur 1949 (voyant)'), 'c1949'));
 
-  // ---------------------------------------------------------------- Appareil d’attaque 1950 et cales
-  const xM = () => (cfg.verrou === 'vcc' ? X_ACC : X_T1);
-  const accCentre = (cmd = meca.cmd) => (latG(X_ACC, 0) + latD(X_ACC, 0)) / 2 - cmd * dOuv(X_ACC);
-  const attaque = new THREE.Group();
-  const LR = (w: number) => latW(-1, w);
-  attaque.add(bloc(X_T1 - 0.3, X_T1 + 0.3, LR(0.42), LR(0.95), -0.02, 0.02, M.fonte));
-  attaque.add(bloc(X_T1 - 0.3, X_T1 + 0.3, LR(0.42), LR(0.95), 0.02, 0.2, M.capot));
-  ajouter(attaque, 'attaque');
-  const plateau = new THREE.Group();
-  plateau.position.copy(V(X_T1, LR(0.68), 0.06));
-  const disque = cyl(0.2, 0.03, M.fonte, 32);
-  plateau.add(disque);
-  const rainure = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.012, 6, 28, Math.PI), M.jaune);
-  rainure.rotation.x = Math.PI / 2;
-  rainure.position.y = 0.017;
-  plateau.add(rainure);
-  ajouter(plateau, 'attaque');
-  const galetAtt = cyl(0.02, 0.05, M.jaune, 12);
-  ajouter(galetAtt, 'attaque');
-  const cales = [1, -1].map((sigma) => {
-    const c = boite(0.12, 0.035, 0.05, M.jaune);
-    ajouter(c, 'attaque');
-    return { sigma, c };
-  });
+  // ---------------------------------------------------------------- Appareil d’attaque et de calage 1950
+  const attaque = creerAttaque50(kit, X_T1, LR);
+  const D0att = (latD(X_T1, 0) - 0.03) - attaque.boutRepos;
+  // Écart, au repos, entre l’extrémité droite de la tringle d’accouplement et l’organe de commande
+  vccs[1].v.maj({ lameLat: latD(X_VCC, 0), theta: 2 * VCC.THETA1, piston: { app: false, ouv: true } });
+  const D0vcc = -vccs[1].v.bout.z - LR(1.0);          // 1.0 = W_ORG, extrémité de la tringle côté organe
 
   // ---------------------------------------------------------------- Tringle de manœuvre (+ tringle élastique)
   const tmLame = barre(0.014, M.acier);
   const tmOrgane = barre(0.014, M.acier);
-  ajouter(tmLame, 'manoeuvre');
-  ajouter(tmOrgane, 'manoeuvre');
+  ajouter(nommer(tmLame, 'Tringle de manœuvre — côté aiguillage (attelée à l’oreille ou à la tringle d’accouplement)'), 'manoeuvre');
+  ajouter(nommer(tmOrgane, 'Tringle de manœuvre — côté commande'), 'manoeuvre');
   const tube = barre(0.028, new THREE.MeshStandardMaterial({ color: '#7fa7c0', transparent: true, opacity: 0.35, metalness: 0.2 }));
-  ajouter(tube, 'elastique');
+  ajouter(nommer(tube, 'Tringle élastique tubulaire — tube'), 'elastique');
   const helice = new THREE.CatmullRomCurve3(Array.from({ length: 181 }, (_, i) => {
     const t = i / 180;
     const a = t * Math.PI * 2 * 9;
@@ -534,15 +538,15 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   }));
   const ressortTNR = new THREE.Mesh(new THREE.TubeGeometry(helice, 220, 0.004, 6), M.ressort);
   ressortTNR.userData.r = 1;
-  ajouter(ressortTNR, 'elastique');
+  ajouter(nommer(ressortTNR, 'Tringle élastique tubulaire — ressort (se comprime au talonnage)'), 'elastique');
 
   // ---------------------------------------------------------------- Commandes
   const W_ORG = 1.0;                       // extrémité côté organe de la tringle de manœuvre (repos)
   // Moteur
   const moteurG = new THREE.Group();
   const carter = bloc(-0.3, 0.3, LR(1.0), LR(1.65), 0, 0.34, M.capot);
-  moteurG.add(carter);
-  moteurG.add(bloc(-0.32, 0.32, LR(0.98), LR(1.67), -0.03, 0, M.fonte));
+  moteurG.add(nommer(carter, 'Carter du mécanisme électrique'));
+  moteurG.add(nommer(bloc(-0.32, 0.32, LR(0.98), LR(1.67), -0.03, 0, M.fonte), 'Châssis du mécanisme (solidaire de l’appareil de voie)'));
   const rotorG = new THREE.Group();
   rotorG.position.copy(V(0, LR(1.48), 0.16));
   const stator = cyl(0.085, 0.3, M.moteur, 20);
@@ -555,6 +559,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     rotor.add(b);
   }
   rotorG.add(rotor);
+  nommer(rotorG, 'Moteur électrique 400 V triphasé (≈ 900 VA, MJ81)');
   moteurG.add(rotorG);
   const pignon = cyl(0.035, 0.03, M.bronze, 10);
   const roueDentee = cyl(0.09, 0.03, M.bronze, 22);
@@ -562,16 +567,17 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   pignon.rotation.z = Math.PI / 2;
   roueDentee.position.copy(V(0.2, LR(1.36), 0.24));
   roueDentee.rotation.z = Math.PI / 2;
-  moteurG.add(pignon, roueDentee);
+  moteurG.add(nommer(pignon, 'Pignon moteur'), nommer(roueDentee, 'Roue dentée du réducteur'));
   const plateauMot = new THREE.Group();
   plateauMot.position.copy(V(0, LR(1.25), 0.06));
   plateauMot.add(cyl(0.08, 0.02, M.fonte, 24));
   const maneton = cyl(0.012, 0.05, M.jaune, 10);
   maneton.position.set(0.075, 0.02, 0);
   plateauMot.add(maneton);
-  moteurG.add(plateauMot);
+  nommer(maneton, 'Maneton');
+  moteurG.add(nommer(plateauMot, 'Plateau-manivelle'));
   const barreMot = boite(0.04, 0.03, 0.36, M.acier);
-  moteurG.add(barreMot);
+  moteurG.add(nommer(barreMot, 'Barre de manœuvre du mécanisme'));
   const cames = new THREE.Group();
   cames.position.copy(V(-0.2, LR(1.3), 0.18));
   for (let i = 0; i < 4; i++) {
@@ -580,7 +586,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     k.position.x = (i - 1.5) * 0.022;
     cames.add(k);
   }
-  moteurG.add(cames);
+  moteurG.add(nommer(cames, 'Bloc de contacts à cames (contrôle de fin de course)'));
   const manivelle = new THREE.Group();
   manivelle.position.copy(V(-0.15, LR(1.55), 0.34));
   const mv1 = boite(0.02, 0.22, 0.02, M.rouge);
@@ -591,48 +597,21 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   mv3.position.set(0.2, 0.27, 0);
   manivelle.add(mv1, mv2, mv3);
   manivelle.visible = false;
-  moteurG.add(manivelle);
+  moteurG.add(nommer(manivelle, 'Manivelle de manœuvre à la main'));
   ajouter(moteurG, 'moteur');
 
-  // Levier L à contrepoids
-  const levierL = new THREE.Group();
-  levierL.add(bloc(-0.15, 0.15, LR(1.25), LR(1.55), -0.02, 0.22, M.fonte));
-  const brasL = new THREE.Group();
-  brasL.position.copy(V(0, LR(1.4), 0.24));
-  const tigeL = boite(0.04, 1.0, 0.04, M.rouge);
-  tigeL.position.y = 0.32;
-  const poignee = cyl(0.025, 0.14, M.jaune);
-  poignee.rotation.z = Math.PI / 2;
-  poignee.position.y = 0.8;
-  const contrepoids = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 12), M.fonte);
-  contrepoids.position.y = -0.16;
-  brasL.add(tigeL, poignee, contrepoids);
-  levierL.add(brasL);
-  ajouter(levierL, 'levier-l');
+  // Appareil « L » à contrepoids et levier talonnable « Saxby »
+  const levierL = creerLevierL(kit, LR(1.4));
   const manetonL = barre(0.012, M.acier);
-  ajouter(manetonL, 'levier-l');
-
-  // Saxby
-  const saxby = new THREE.Group();
-  saxby.add(bloc(-0.15, 0.15, LR(1.25), LR(1.55), -0.02, 0.18, M.fonte));
-  const brasS = new THREE.Group();
-  brasS.position.copy(V(0, LR(1.4), 0.2));
-  const tigeS = boite(0.04, 0.85, 0.04, M.acier);
-  tigeS.position.y = 0.42;
-  const poigneeS = cyl(0.022, 0.12, M.jaune);
-  poigneeS.rotation.z = Math.PI / 2;
-  poigneeS.position.y = 0.85;
-  brasS.add(tigeS, poigneeS);
-  saxby.add(brasS);
-  ajouter(saxby, 'saxby');
-  const ressortS = new THREE.Mesh(ressortTNR.geometry, M.ressort);
-  ressortS.userData.r = 3.5;
-  ajouter(ressortS, 'saxby');
+  ajouter(nommer(manetonL, 'Tringle de manœuvre — chape attelée au bras du moyeu'), 'levier-l');
+  const saxby = creerSaxby(kit, LR(1.45), '101');
+  const manetonS = barre(0.012, M.acier);
+  ajouter(nommer(manetonS, 'Tringle de manœuvre — chape réglable côté levier'), 'saxby');
 
   // Transmission rigide, renvoi d’équerre, levier I au poste
   const W_TR = 1.15;
   const tubeTR = barre(0.022, M.acier);
-  ajouter(tubeTR, 'renvoi');
+  ajouter(nommer(tubeTR, 'Tube de transmission rigide (TR)'), 'renvoi');
   for (let x = X_POSTE + 1.6; x < -0.3; x += 1.8) {
     const p = new THREE.Group();
     p.add(bloc(x - 0.04, x + 0.04, LR(W_TR - 0.05), LR(W_TR + 0.05), -0.08, 0.1, M.fonte));
@@ -640,7 +619,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     galet.rotation.x = Math.PI / 2;
     galet.position.copy(V(x, LR(W_TR), 0.1 - 0.046));
     p.add(galet);
-    ajouter(p, 'renvoi');
+    ajouter(nommer(p, 'Support à galet de guidage de la TR'), 'renvoi');
   }
   const renvoi = new THREE.Group();
   const equerre = new THREE.Shape();
@@ -656,20 +635,14 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   renvoi.add(eq);
   const pivotRenvoi = cyl(0.02, 0.06, M.fonte);
   renvoi.add(pivotRenvoi);
-  ajouter(renvoi, 'renvoi');
-  const levierI = new THREE.Group();
-  levierI.position.copy(V(X_POSTE + 0.7, LR(W_TR), 0));
-  const secteur = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 24, 1, false, -0.7, 1.4), M.fonte);
-  secteur.rotation.x = Math.PI / 2;
-  secteur.position.y = 0.1;
-  levierI.add(secteur);
-  const brasI = new THREE.Group();
-  brasI.position.y = 0.1;
-  const tigeI = boite(0.04, 1.1, 0.04, M.rouge);
-  tigeI.position.y = 0.55;
-  brasI.add(tigeI);
-  levierI.add(brasI);
-  ajouter(levierI, 'levier-i');
+  ajouter(nommer(renvoi, 'Renvoi d’équerre — transforme le mouvement longitudinal en transversal'), 'renvoi');
+  // Au poste (raccourci) : levier d’aiguille et, à 160 mm, levier du signal qui la protège.
+  const levierI = creerLevierI(kit, X_POSTE + 0.7, LR(W_TR), '#2b2f33', 'Levier « I » à crans droit (3) — aiguille', 'levier-i');
+  const levierSignal = creerLevierI(kit, X_POSTE + 0.7, LR(W_TR + 0.16), '#c9473d', 'Levier de signal (carré) — rouge', 'toc');
+  const tocPiece = boite(0.06, 0.03, 0.17, M.jaune);
+  tocPiece.position.set(0.0, 0.5, -0.08);
+  levierSignal.levier.add(nommer(tocPiece, 'Toc — ferrure en équerre : levier de signal renversé, il bloque le levier d’aiguille'));
+  tag(tocPiece, 'toc');
 
   // Funiculaire : deux fils, poulie de renvoi
   const W_F1 = 1.05;
@@ -677,13 +650,13 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const fils = [W_F1, W_F2].map((w) => {
     const b = barre(0.004, M.plaque);
     tendre(b, V(X_POSTE + 0.7, LR(w), 0.12), V(-0.45, LR(w), 0.12));
-    ajouter(b, 'funiculaire');
+    ajouter(nommer(b, 'Fil d’acier de la transmission funiculaire (TF)'), 'funiculaire');
     return b;
   });
   void fils;
   const perles = [W_F1, W_F2].flatMap((w, i) => [0, 1, 2, 3, 4].map((k) => {
     const p = boite(0.06, 0.018, 0.018, i ? M.rouge : M.jaune);
-    ajouter(p, 'funiculaire');
+    ajouter(nommer(p, 'Repère de mouvement du fil'), 'funiculaire');
     return { p, w, x0: X_POSTE + 1.3 + k * 1.7, sens: i ? -1 : 1 };
   }));
   const poulie = new THREE.Group();
@@ -692,14 +665,14 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   roueP.rotation.x = Math.PI / 2;
   const rayon = boite(0.25, 0.012, 0.02, M.jaune);
   poulie.add(roueP, rayon);
-  ajouter(poulie, 'funiculaire');
-  const levierV = levierI.clone();
-  levierV.traverse((o) => { o.userData = { ...o.userData }; });
-  scene.add(levierV);
-  tag(levierV, 'funiculaire');
-  const brasV = levierV.children[1] as THREE.Group;
+  ajouter(nommer(poulie, 'Poulie de renvoi'), 'funiculaire');
+  const levierV = creerLevierI(kit, X_POSTE + 0.7, LR(W_TR), '#2b2f33', 'Levier à crans de la transmission funiculaire (balancier amplificateur)', 'funiculaire');
+  const levierSignalF = creerLevierI(kit, X_POSTE + 0.7, LR(W_TR + 0.16), '#c9473d', 'Levier de signal (carré) — rouge', 'toc');
+  const tocF = tocPiece.clone();
+  levierSignalF.levier.add(nommer(tocF, 'Toc — ferrure en équerre'));
+  tag(tocF, 'toc');
   const bielleOrg = barre(0.012, M.acier);
-  ajouter(bielleOrg, 'manoeuvre');
+  ajouter(nommer(bielleOrg, 'Bielle de liaison transmission – appareil'), 'manoeuvre');
 
   // ---------------------------------------------------------------- Boulon de calage
   const boulon = new THREE.Group();
@@ -710,21 +683,21 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   tete.position.z = 0.15;
   boulon.add(tige, tete);
   boulon.visible = false;
-  ajouter(boulon, 'boulon');
+  ajouter(nommer(boulon, 'Boulon de calage (sur la lame collée, chambrée de la 1re tringle)'), 'boulon');
 
   // ---------------------------------------------------------------- Essieux
   const fabriquerEssieu = () => {
     const e = new THREE.Group();
-    const axe = cyl(0.07, G + 0.2, M.acier);
+    const axe = nommer(cyl(0.07, G + 0.2, M.acier), 'Corps d’essieu');
     axe.rotation.x = Math.PI / 2;
     axe.position.y = YR + 0.45;
     e.add(axe);
     const roues: THREE.Mesh[] = [];
     for (const l of [-G / 2, G / 2]) {
-      const roue = cyl(0.45, 0.13, M.roue, 32);
+      const roue = nommer(cyl(0.45, 0.13, M.roue, 32), 'Roue — table de roulement (bandage)');
       roue.rotation.x = Math.PI / 2;
       roue.position.copy(V(0, l, YR + 0.45));
-      const boudin = cyl(0.48, 0.028, M.boudin, 32);
+      const boudin = nommer(cyl(0.48, 0.028, M.boudin, 32), 'Boudin — côté intérieur de la voie, guidé par la lame appliquée');
       boudin.rotation.x = Math.PI / 2;
       boudin.position.copy(V(0, l - Math.sign(l) * 0.05, YR + 0.45));
       e.add(roue, boudin);
@@ -738,12 +711,12 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const VEHICULES = [[0, 1], [2, 3]];
   const essieux = OFFSETS.map(() => {
     const { e, roues } = fabriquerEssieu();
-    ajouter(e, 'essieu');
+    ajouter(nommer(e, 'Essieu monté'), 'essieu');
     return { e, roues };
   });
   const chassisBogies = BOGIES.map(() => {
     const b = boite(3.4, 0.22, G + 0.45, M.fonte);
-    ajouter(b, 'essieu');
+    ajouter(nommer(b, 'Châssis de bogie'), 'essieu');
     return b;
   });
   const caisseM = (c: string) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.3, roughness: 0.5, transparent: true, opacity: 0.82 });
@@ -766,7 +739,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         g.add(ridelle);
       }
     }
-    ajouter(g, 'essieu');
+    ajouter(nommer(g, k ? 'Wagon plat' : 'Locotracteur'), 'essieu');
     return g;
   });
   // Coupe : profil des deux roues (bandage et boudin) posé dans le plan de coupe.
@@ -861,13 +834,13 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   ecran.position.set(0, 3.35, 0);
   const cadre = boite(0.08, 1.3, 0.62, mat('#e9ecea', 0.1, 0.6));
   cadre.position.set(0.02, 3.35, 0);
-  sig.add(mat2, cadre, ecran);
+  sig.add(nommer(mat2, 'Mât du signal'), nommer(cadre, 'Cadre (panneau) du signal'), nommer(ecran, 'Écran du signal'));
   const feu = (y: number, z: number, c: string) => {
     const m = new THREE.MeshStandardMaterial({ color: '#2a2f30', emissive: '#000000', roughness: 0.35 });
     const l = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), m);
     l.position.set(-0.06, 3.35 + y, z);
     l.userData.couleur = c;
-    sig.add(l);
+    sig.add(nommer(l, c === '#ff3b30' ? 'Feu rouge (carré : deux feux rouges)' : c === '#3ddc68' ? 'Feu vert (voie libre)' : 'Feu jaune (rappel de ralentissement 30 : deux feux horizontaux)'));
     return l;
   };
   const feux = { r1: feu(0.42, 0, '#ff3b30'), j1: feu(0.16, -0.14, '#ffc81e'), j2: feu(0.16, 0.14, '#ffc81e'), v: feu(-0.1, 0, '#3ddc68'), r2: feu(-0.38, 0, '#ff3b30') };
@@ -878,21 +851,18 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     m.emissive.set(on ? l.userData.couleur : '#000000');
     m.emissiveIntensity = on ? 2.2 : 0;
   };
-  // Toc : au pied du levier, au poste (levier I ou levier de la transmission funiculaire)
-  const toc = boite(0.14, 0.06, 0.07, M.rouge);
-  ajouter(toc, 'toc');
-  // Serrure S : sur le socle du levier à pied d’œuvre ; la clé disparaît quand elle est prisonnière au poste.
+  // Serrure S à pêne saillant (sur le Saxby, par le plongeur) ; la clé disparaît quand elle est prisonnière au poste.
   const serrure = new THREE.Group();
-  serrure.add(boite(0.12, 0.12, 0.07, M.jaune));
+  serrure.add(nommer(boite(0.12, 0.12, 0.07, M.jaune), 'Serrure « S » à pêne saillant'));
   const cle = cyl(0.012, 0.09, M.plaque, 8);
   cle.rotation.z = Math.PI / 2;
   cle.position.set(-0.08, 0, 0);
-  serrure.add(cle);
+  serrure.add(nommer(cle, 'Clé de la serrure S (libre quand le levier n’est pas enclenché)'));
   ajouter(serrure, 'serrure');
   // Voyant « commande coupée » sur le moteur
   const voyantMoteur = lampe();
   voyantMoteur.scale.setScalar(1.6);
-  ajouter(voyantMoteur, 'moteur');
+  ajouter(nommer(voyantMoteur, 'Voyant « commande coupée » (enclenchement électrique)'), 'moteur');
 
   // ---------------------------------------------------------------- Flèches : sens de déplacement des lames
   const fleches = [0, 1].map(() => {
@@ -957,6 +927,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
 
   // ---------------------------------------------------------------- État
   let cfg = config0;
+  let typeAiguilles: 'flexibles' | 'articulees' = 'flexibles';
   let vitesse = 1;
   let boulonPose = false;
   let file: Phase[] | null = null;
@@ -1002,17 +973,23 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   etiquette(() => V(14, f(14), 0.4), () => '↰ voie déviée (gauche)', 'route', () => analyse().appliquee === 'D');
 
   // ---------------------------------------------------------------- Mise à jour des pièces
-  const lampeEtat = (l: THREE.Mesh, on: boolean, couleur = '#52d273') => {
-    const m = l.material as THREE.MeshStandardMaterial;
-    m.color.set(on ? couleur : '#3b4a4f');
-    m.emissive.set(on ? couleur : '#000000');
-    m.emissiveIntensity = on ? 1.4 : 0;
-  };
   const poser = () => {
     lameG.maj();
     lameD.maj();
     const a = analyse();
-    for (const { t, x } of tringles) tendre(t, V(x, latD(x, meca.s) - 0.03, Y0 + 0.075), V(x, latG(x, meca.s) + 0.03, Y0 + 0.075));
+    for (const tr of tringles) {
+      const lg = latG(tr.x, meca.s);
+      const ld = latD(tr.x, meca.s);
+      const y = Y0 + 0.075;
+      tendre(tr.corps, V(tr.x, ld - 0.04, y), V(tr.x, lg + 0.04, y));
+      tr.chapes[0].position.copy(V(tr.x, lg - 0.045, y));
+      tr.chapes[1].position.copy(V(tr.x, ld + 0.045, y));
+      tr.pattes[0].position.copy(V(tr.x, lg - 0.02, y));
+      tr.pattes[1].position.copy(V(tr.x, ld + 0.02, y));
+      tr.manchon.rotation.x = Math.PI / 2;
+      tr.manchon.position.copy(V(tr.x, (lg + ld) / 2 + 0.12, y));
+      tr.or?.position.copy(V(tr.x, ld + 0.07, y - 0.02));
+    }
 
     // Tringle spéciale : encoches alignées sur la languette (lat = 0) en fin de course.
     {
@@ -1023,7 +1000,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       const c1 = (latG(X_T1, 1) + latD(X_T1, 1)) / 2;
       const e0 = c - c0;   // position de l’encoche « directe » quand la languette est en lat 0
       const e1 = c - c1;
-      const bornes = [lD, Math.min(e0, e1) - 0.02, Math.min(e0, e1) + 0.02, Math.max(e0, e1) - 0.02, Math.max(e0, e1) + 0.02, lG];
+      const bornes = [lD, Math.min(e0, e1) - 0.055, Math.min(e0, e1) + 0.055, Math.max(e0, e1) - 0.055, Math.max(e0, e1) + 0.055, lG];
       tronconsSp.forEach((b, i) => {
         const l0 = bornes[i * 2];
         const l1 = bornes[i * 2 + 1];
@@ -1031,36 +1008,28 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         b.position.copy(V(X_T1, (l0 + l1) / 2, Y0 + 0.075));
       });
     }
-    const xl = X_T1 - 0.27 + meca.lang * 0.25;
-    languette.position.copy(V(xl, 0, Y0 + 0.06));
-    tendre(tigeVerrou, V(X_VCC - 0.25, 0, 0.012), V(X_VCC - 0.25, LR(1.25), 0.012));
-    brasVerrou.rotation.x = (meca.lang - 0.5) * 1.1;
+    verrou60.maj(meca.lang);
+    tendre(tigeVerrou, verrou60.pion(), V(X_VCC - 0.9, LR(1.25), 0.12));
+    levierVerrou.maj(meca.lang, false);
     arbre49.rotation.z = meca.lang * 1.4;
-    tendre(fourche, V(xl - 0.15, 0, Y0 + 0.06), V(X_VCC + 0.03, 0.2, 0.05));
+    tendre(fourche, verrou60.pion(), V(X_T1 - 0.42, 0.28, 0.05));
 
-    // VCC
-    vccs.forEach((v, i) => {
-      const sigma = v.sigma;
-      const L = (w: number) => latW(sigma, w, X_VCC);
-      const lame = sigma > 0 ? latG(X_VCC, meca.s) : latD(X_VCC, meca.s);
-      const wp = pivotW(sigma);
-      v.main.scale.z = Math.abs(L(wp) - lame) + 0.04;
-      v.main.position.copy(V(X_VCC, (L(wp) + lame) / 2, 0.012));
+    // VCC : rotation du C dans un plan parallèle au déplacement des aiguilles (axe vertical)
+    for (const { sigma, v } of vccs) {
       const cc = sigma > 0 ? meca.cG : meca.cD;
-      v.c.position.copy(V(X_VCC, L(wp), 0.07));
-      v.c.rotation.x = sigma * cc * 1.0;
-      const tete = new THREE.Vector3(0, -0.035, -sigma * 0.06).applyEuler(v.c.rotation).add(v.c.position);
-      tendre(v.bras, tete.clone().setY(0.05), V(X_ACC, accCentre() + sigma * (G / 2 + 0.18), 0.006));
-      if (i === 0) tendre(accouplement, V(X_ACC, accCentre() + G / 2 + 0.18, 0.006), V(X_ACC, accCentre() - G / 2 - 0.18, 0.006));
-      // Piston du contrôleur : repoussé par la lame appliquée
-      const wl = sigma * lame - G / 2;
-      const pointe = Math.max(-0.05, wl + 0.008);
-      tendre(v.piston, V(X_VCC, L(pointe), Y0 + 0.08), V(X_VCC, L(0.5 + EXT), Y0 + 0.08));
-      v.came.rotation.x = (pointe + 0.05) * 30 + (1 - cc) * 0.8;
+      const appliqueeIci = sigma > 0 ? meca.s < 0.5 : meca.s > 0.5;
+      const theta = VCC.THETA1 * (appliqueeIci ? cc : 2 - cc);
       const x = sigma > 0 ? 'G' : 'D';
-      lampeEtat(v.lampes[0], a.contacts.some((k) => k.nom === `${x} — application` && k.etabli));
-      lampeEtat(v.lampes[1], a.contacts.some((k) => k.nom === `${x} — ouverture` && k.etabli), '#f3c33c');
-    });
+      v.maj({
+        lameLat: sigma > 0 ? latG(X_VCC, meca.s) : latD(X_VCC, meca.s),
+        theta,
+        piston: {
+          app: a.contacts.some((k) => k.nom === `${x} — application` && k.etabli),
+          ouv: a.contacts.some((k) => k.nom === `${x} — ouverture` && k.etabli),
+        },
+      });
+    }
+    tendre(accouplement, vccs[0].v.bout, vccs[1].v.bout);
 
     // Paulvé
     paulves.forEach((p) => {
@@ -1074,29 +1043,19 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     });
     lampesC49(a.contacts.some((k) => k.etabli));
 
-    // Attaque 1950 : le plateau suit la commande, le galet (sortie) suit les lames.
-    plateau.rotation.y = meca.cmd * Math.PI;
-    galetAtt.position.copy(V(X_T1, LR(0.5 + meca.s * dOuv(X_T1)), 0.09));
-    cales.forEach(({ sigma, c }) => {
-      const k = sigma > 0 ? meca.calG : meca.calD;
-      const st = sigma > 0 ? G / 2 + f(1.0) : -G / 2;
-      c.position.copy(V(1.0, st - sigma * 0.12, Y0 + 0.01 + k * 0.04));
-      c.rotation.x = 0;
-    });
-
     // Tringle de manœuvre : un tronçon suit les lames, l’autre la commande.
     // Rigides, ils se rejoignent ; sur une TNR, l’écart est pris par la tringle élastique.
     const x = xM();
     const C = dOuv(x);
     const attaqueOn = cfg.verrou === 'attaque1950';
-    const attache = cfg.verrou === 'vcc' ? accCentre() - G / 2 - 0.18 : latD(X_T1, meca.s) - 0.03;
-    const attache0 = cfg.verrou === 'vcc' ? accCentre(0) - G / 2 - 0.18 : latD(X_T1, 0) - 0.03;
-    const wOrg = attaqueOn ? 0.45 : W_ORG;
-    const bout = LR(wOrg + C * (attaqueOn ? meca.s : meca.cmd));
-    const D0 = attache0 - LR(wOrg);
+    const YT = 0.004;
+    const attache = cfg.verrou === 'vcc' ? -vccs[1].v.bout.z : latD(X_T1, meca.s) - 0.03;
+    const D0 = cfg.verrou === 'vcc' ? D0vcc : attaqueOn ? D0att : (latD(X_T1, 0) - 0.03) - LR(W_ORG);
+    // Rigide : l’organe suit les lames. TNR : il reste où la commande l’a mis, la tringle élastique prend l’écart.
+    const bout = cfg.talon === 'TNR' ? LR(W_ORG + C * meca.cmd) : attache - D0;
     const e1 = attache - D0 / 2;
     const e2 = bout + D0 / 2;
-    const YT = 0.004;
+    attaque.maj(meca.cmd, bout);
     tendre(tmLame, V(x, attache, YT), V(x, e1, YT));
     tendre(tmOrgane, V(x, e2, YT), V(x, bout, YT));
     tendre(tube, V(x, Math.max(e1, e2) + 0.06, YT), V(x, Math.min(e1, e2) - 0.06, YT));
@@ -1105,7 +1064,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     // Organes
     const cmdOrg = meca.cmd;
     const xo = x;
-    const wb = W_ORG + C * cmdOrg;
+    const wb = -bout - G / 2;
     moteurG.position.x = xo;
     rotor.rotation.x = cmdOrg * 60;
     pignon.rotation.y = cmdOrg * 60;
@@ -1115,28 +1074,27 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     cames.rotation.x = cmdOrg * 2.2;
     manivelle.rotation.y = cmdOrg * 40;
     // Leviers à pied d’œuvre : ils basculent le long de la voie, d’un côté à l’autre.
-    levierL.position.x = xo;
-    const aL = 1.0 - 2.0 * cmdOrg;
-    brasL.rotation.set(0, 0, aL);
-    tendre(manetonL, V(xo, LR(wb), YT), V(xo + 0.14 * Math.sin(aL), LR(1.4), 0.24 - 0.14 * Math.cos(aL)));
-    saxby.position.x = xo;
-    const aS = 0.9 - 1.8 * cmdOrg;
-    brasS.rotation.set(0, 0, aS);
-    // Ressort entre le socle et le levier : comprimé à mi-course, il pousse vers les fins de course.
-    tendre(ressortS, V(xo, LR(1.4) - 0.09, 0.06), V(xo - 0.32 * Math.sin(aS), LR(1.4) - 0.09, 0.2 + 0.32 * Math.cos(aS)));
+    levierL.maj(xo, cmdOrg, cfg.talon === 'TNR', signalOuvert || (enclenchement && !!train));
+    tendre(manetonL, levierL.attelage(), V(xo, bout, YT));
+    saxby.maj(xo, cmdOrg);
+    tendre(manetonS, saxby.attelage(), V(xo, bout, YT));
     // Transmission rigide : les tubes glissent le long de la voie ; le renvoi tourne.
     const dx = cmdOrg * 0.25;
     tendre(tubeTR, V(X_POSTE + 0.9 + dx, LR(W_TR), 0.12), V(xo - 0.28 + dx, LR(W_TR), 0.12));
     renvoi.position.copy(V(xo, LR(W_TR), 0.12));
+    // Avec l’appareil d’attaque, la TR attaque directement la commande de calage : pas de renvoi d’équerre.
+    renvoi.visible = cfg.commande === 'levier-i' && !attaqueOn;
     renvoi.rotation.y = 0.45 - cmdOrg * 0.9;
-    brasI.rotation.z = -0.6 + cmdOrg * 1.2;
-    brasV.rotation.z = -0.6 + cmdOrg * 1.2;
+    levierI.maj(cmdOrg, !!file && cfg.commande === 'levier-i');
+    levierV.maj(cmdOrg, !!file && cfg.commande === 'funiculaire');
+    levierSignal.maj(signalOuvert ? 1 : 0, false);
+    levierSignalF.maj(signalOuvert ? 1 : 0, false);
     poulie.rotation.y = cmdOrg * 3;
     perles.forEach(({ p, w, x0, sens: sg }) => p.position.copy(V(Math.min(-0.5, x0 + sg * cmdOrg * 0.5), LR(w), 0.12)));
     const versOrgane = cfg.commande === 'funiculaire'
       ? V(-0.32 + Math.cos(cmdOrg * 3) * 0.12, LR((W_F1 + W_F2) / 2) - Math.sin(cmdOrg * 3) * 0.12, 0.12)
       : V(xo, LR(W_TR) + (cmdOrg - 0.5) * 0.06, 0.12);
-    tendre(bielleOrg, versOrgane, attaqueOn ? V(xo, LR(0.95), 0.08) : V(xo, bout, YT));
+    tendre(bielleOrg, versOrgane, attaqueOn ? attaque.entree : V(xo, bout, YT));
     bielleOrg.visible = cfg.commande === 'levier-i' || cfg.commande === 'funiculaire';
 
     // Boulon de calage : sur la lame collée, dans la chambrée de la 1re tringle.
@@ -1149,14 +1107,15 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     for (const r of [rubanDirect, rubanDevie]) for (const m of r.userData.mats as THREE.MeshBasicMaterial[]) m.color.set(couleur);
     // Signal et enclenchements
     const encl = signalOuvert || (enclenchement && !!train);
+    const p0 = presents(cfg);
     const ouvertDevie = signalOuvert && a.appliquee === 'D';
     allumer(feux.r1, !signalOuvert);
     allumer(feux.r2, !signalOuvert);
     allumer(feux.v, signalOuvert && !ouvertDevie);
     allumer(feux.j1, ouvertDevie);
     allumer(feux.j2, ouvertDevie);
-    toc.position.copy(V(X_POSTE + 0.7 + (encl ? 0.12 : 0.32), LR(W_TR) - 0.06, 0.05));
-    serrure.position.copy(V(xM() + 0.2, LR(1.4) - 0.12, 0.1));
+    serrure.position.copy(V(xM() + 0.42, LR(1.45) - 0.08, 0.32));
+    serrure.visible = cfg.commande === 'saxby' && p0.has('serrure');
     cle.visible = !encl;
     voyantMoteur.position.copy(V(xM() + 0.2, LR(1.2), 0.36));
     lampeEtat(voyantMoteur, encl, '#ff3b30');
@@ -1214,6 +1173,9 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     }
     boulon.visible = boulonPose;
     cacherTrain();
+    talonArticule.visible = typeAiguilles === 'articulees';
+    talonEncastre.visible = typeAiguilles !== 'articulees';
+    if (nomsActifs) listerCandidats();
     essieuCoupe.visible = coupe;
     for (const r of reperes) r.s.visible = p.has(r.c) && !(r.c === 'renvoi' && c.commande !== 'levier-i');
     // Sur un VCC, les tringles d’écartement restent ; la 1re est remplacée par la spéciale pour le verrou 1960.
@@ -1286,17 +1248,17 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       }
       case 'coeur': voler(new THREE.Vector3(XC - 3.5, 3.6, 3.2), new THREE.Vector3(XC + 1, 0, -0.8)); break;
       case 'verrou':
-        if (cfg.verrou === 'vcc') voler(new THREE.Vector3(X_VCC - 0.55, 0.62, z(LR(0.95))), new THREE.Vector3(X_VCC, 0.04, z(LR(0.2))));
+        if (cfg.verrou === 'vcc') voler(new THREE.Vector3(X_VCC - 0.32, 0.78, z(LR(0.62))), new THREE.Vector3(X_VCC + 0.08, 0.02, z(LR(0.1))));
         else if (cfg.verrou === 'tringle1960') voler(new THREE.Vector3(X_T1 - 0.9, 0.9, 0.55), new THREE.Vector3(X_T1 - 0.1, 0.05, 0));
-        else if (cfg.verrou === 'attaque1950') voler(new THREE.Vector3(X_T1 - 0.6, 1.15, z(LR(1.35))), new THREE.Vector3(X_T1, 0.05, z(LR(0.6))));
+        else if (cfg.verrou === 'attaque1950') voler(new THREE.Vector3(X_T1 - 0.75, 1.55, z(LR(2.1))), new THREE.Vector3(X_T1 - 0.42, 0.08, z(LR(0.8))));
         else voler(new THREE.Vector3(X_T1 - 1.4, 1.2, 1.6), new THREE.Vector3(X_T1, 0.05, 0));
         break;
       case 'commande':
-        if (cfg.commande === 'levier-i' || cfg.commande === 'funiculaire') voler(new THREE.Vector3(-4.2, 3.4, z(LR(7))), new THREE.Vector3(-3.6, 0.2, z(LR(1.1))));
+        if (cfg.commande === 'levier-i' || cfg.commande === 'funiculaire') voler(new THREE.Vector3(X_POSTE + 2.4, 1.6, z(LR(W_TR + 2.2))), new THREE.Vector3(X_POSTE + 0.7, 0.55, z(LR(W_TR + 0.08))));
         else voler(new THREE.Vector3(xo - 1.3, 1.25, z(LR(2.6))), new THREE.Vector3(xo, 0.18, z(LR(1.25))));
         break;
       case 'controleur':
-        if (cfg.controleur === 'vcc1980') voler(new THREE.Vector3(X_VCC - 0.45, 0.55, z(LR(0.95))), new THREE.Vector3(X_VCC, 0.06, z(LR(0.35))));
+        if (cfg.controleur === 'vcc1980') voler(new THREE.Vector3(X_VCC - 0.55, 0.5, z(LR(0.6))), new THREE.Vector3(X_VCC - 0.05, 0.12, z(LR(0.15))));
         else if (cfg.controleur === 'paulve') voler(new THREE.Vector3(-0.95, 0.6, z(LR(0.85))), new THREE.Vector3(-0.2, 0.05, z(LR(0.2))));
         else if (cfg.controleur === 'c1949') voler(new THREE.Vector3(X_VCC - 0.6, 0.6, -0.7), new THREE.Vector3(X_VCC + 0.1, 0.05, -0.2));
         else voler(new THREE.Vector3(-2.4, 2.3, 2.4), new THREE.Vector3(1.4, 0, -0.1));
@@ -1695,6 +1657,83 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     rappels.message(null);
   };
 
+  // ---------------------------------------------------------------- Noms des pièces
+  const nomDe = (o: THREE.Object3D): string => {
+    for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x.userData.nom) return x.userData.nom as string;
+    const c = o.userData.composant as Composant | undefined;
+    return c ? FICHES[c].nom : '';
+  };
+  const bulleEl = document.createElement('div');
+  bulleEl.className = 'etiq bulle';
+  bulleEl.style.display = 'none';
+  calque.appendChild(bulleEl);
+  let bulle: { p: THREE.Vector3; fin: number } | null = null;
+  let nomsActifs = false;
+  let candidats: { o: THREE.Mesh; nom: string }[] = [];
+  const pool: HTMLDivElement[] = [];
+  const listerCandidats = () => {
+    candidats = [];
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.userData.composant || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+      const nom = nomDe(m);
+      if (nom) candidats.push({ o: m, nom });
+    });
+  };
+  const boiteTmp = new THREE.Box3();
+  const pt = new THREE.Vector3();
+  let dernierNoms = 0;
+  const placerNoms = (w: number, h: number) => {
+    const t = performance.now();
+    if (t - dernierNoms < 120) return;
+    dernierNoms = t;
+    const cible = controls.target;
+    const dCam = camera.position.distanceTo(cible);
+    const portee = Math.max(0.9, dCam * 0.9);
+    const liste: { nom: string; p: THREE.Vector3; d: number }[] = [];
+    for (const { o, nom } of candidats) {
+      let vis = true;
+      for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) { vis = false; break; }
+      if (!vis) continue;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      boiteTmp.copy(o.geometry.boundingBox!).applyMatrix4(o.matrixWorld);
+      boiteTmp.clampPoint(cible, pt);
+      const d = pt.distanceTo(cible);
+      if (d > portee) continue;
+      liste.push({ nom, p: pt.clone(), d });
+    }
+    liste.sort((a, b) => a.d - b.d);
+    const vus = new Set<string>();
+    const rects: [number, number, number, number][] = [];
+    let n = 0;
+    for (const e of liste) {
+      if (n >= 26) break;
+      const court = e.nom.split(' — ')[0];
+      if (vus.has(court)) continue;
+      vec.copy(e.p).project(camera);
+      if (vec.z > 1 || Math.abs(vec.x) > 0.98 || Math.abs(vec.y) > 0.98) continue;
+      const sx = ((vec.x + 1) / 2) * w;
+      const sy = ((1 - vec.y) / 2) * h;
+      const lw = court.length * 6.4 + 14;
+      const r: [number, number, number, number] = [sx - lw / 2, sy - 22, sx + lw / 2, sy];
+      if (rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+      rects.push(r);
+      vus.add(court);
+      let el = pool[n];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'etiq nom-piece';
+        calque.appendChild(el);
+        pool.push(el);
+      }
+      el.textContent = court;
+      el.style.display = '';
+      el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+      n++;
+    }
+    for (let i = n; i < pool.length; i++) pool[i].style.display = 'none';
+  };
+
   // ---------------------------------------------------------------- Pointeur : toucher = agir
   const ray = new THREE.Raycaster();
   const pointeur = new THREE.Vector2();
@@ -1716,6 +1755,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const hit = hits.find((h) => (h.object as THREE.Sprite).isSprite) ?? hits[0];
     if (!hit) return;
     const c = hit.object.userData.composant as Composant;
+    const nom = nomDe(hit.object);
+    bulle = { p: hit.point.clone(), fin: performance.now() + 4500 };
+    bulleEl.textContent = nom;
+    rappels.piece?.(nom);
     const maintenant = performance.now();
     if (dernierTap.c === c && maintenant - dernierTap.t < 380) zoomer(c);
     dernierTap = { t: maintenant, c };
@@ -1780,6 +1823,15 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       const txt = e.texte();
       if (e.d.textContent !== txt) e.d.textContent = txt;
     }
+    if (bulle && performance.now() < bulle.fin) {
+      vec.copy(bulle.p).project(camera);
+      bulleEl.style.display = vec.z < 1 ? '' : 'none';
+      bulleEl.style.transform = `translate(${((vec.x + 1) / 2) * w}px, ${((1 - vec.y) / 2) * h}px) translate(-50%, calc(-100% - 10px))`;
+    } else if (bulle) {
+      bulle = null;
+      bulleEl.style.display = 'none';
+    }
+    if (nomsActifs) placerNoms(w, h);
     id = requestAnimationFrame(boucle);
   };
   configurer(config0);
@@ -1807,6 +1859,17 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     enclenchement: (b) => { enclenchement = b; },
     relever,
     signal: () => basculerSignal(),
+    noms: (b) => {
+      nomsActifs = b;
+      if (b) { listerCandidats(); dernierNoms = 0; } else pool.forEach((e) => { e.style.display = 'none'; });
+    },
+    aiguilles: (t) => {
+      EXPO = t === 'articulees' ? 1 : 1.3;
+      talonArticule.visible = t === 'articulees';
+      talonEncastre.visible = t !== 'articulees';
+      typeAiguilles = t;
+      poser();
+    },
     boulon: (b) => { boulonPose = b; boulon.visible = b; poser(); },
     reparer: () => {
       if (occupe()) return;
