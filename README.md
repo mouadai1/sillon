@@ -42,9 +42,25 @@ article ; le bilan donne la note et la ponctualité.
 **Réviser** — quiz des signaux (S1A), de la conduite à tenir (S1B, S5A, S6A)
 et des enclenchements (les 30 affirmations du cours S6A, avec corrigé).
 
-**Appareil de voie en 3D** — branchement simple : aiguilles, VCC en trois
-temps, contrôle, cœur, contre-rails, passages d’essieu en pointe, en talon,
-talonnage, boulon de calage.
+**Appareil de voie en 3D** — branchement simple à gauche, équipable au choix :
+
+| Réglage | Choix |
+|---|---|
+| Commande | moteur électrique (et manivelle), levier L à pied d’œuvre, levier I + transmission rigide et renvoi d’équerre, transmission funiculaire, levier TR à ressort Saxby |
+| Verrouillage | VCC (C-main, pièce de verrouillage, chambres, couloir, tringle d’accouplement), verrou de tringle 1960 (tringle spéciale, languette), appareil d’attaque et de calage 1950, sans verrou |
+| Contrôleur | contrôleur de VCC 1980, contrôleur conduit Paulvé 1973 (contacts 1-2/5-6, 3-4/7-8), contrôleur 1949, sans contrôle |
+| Talonnage | non talonnable, TNR (tringle élastique tubulaire), TR |
+
+Les combinaisons incompatibles sont corrigées automatiquement (ex. : VCC →
+moteur ou levier à crans + transmission rigide, livret § 32.2). On touche les
+organes dans la scène pour agir (moteur, levier, renvoi, verrou), on zoome par
+double touche, la vue « écorché » rend les capots transparents et la vue
+« coupe » montre la lame sur son coussinet de glissement, la butée et le
+boudin dans l’ornière. Après chaque manœuvre, l’état est lu comme sur le
+terrain : position (à gauche / à droite, livret § 32.1), lame appliquée,
+ouverture en mm à la 1re tringle, ce qui tient l’aiguille, contacts établis,
+vitesse admise en pointe. Passages d’essieu en pointe, en talon, talonnage ;
+boulon de calage ; remise en état.
 
 ## Ce que le moteur applique
 

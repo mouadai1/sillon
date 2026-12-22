@@ -26,6 +26,7 @@ const critiques = (sim: Simulation) => fautes(sim).filter((f) => f.gravite === '
 const resume = (sim: Simulation) => fautes(sim).map((f) => `[${f.gravite}] ${f.libelle}`).join(' | ');
 
 import { pilote } from './pilote';
+import { analyser, COURSE_MM, mecaInitiale, permis, regler, sequence, type Config, type Meca, type Phase } from '../src/ui/adv/catalogue';
 // ===========================================================================
 console.log('\n— Tableau des itinéraires —');
 {
@@ -276,6 +277,56 @@ for (const id of ['ex-pointe', 'ex-vu']) {
   const b = sim.bilan();
   const sortis = b.ponctualite.filter((p) => p.sorti && p.numero !== '99999').length;
   verifier(`${id} : ${sortis}/${sc.trains.length} trains acheminés, aucune faute critique`, sortis === sc.trains.length && !b.fautes.some((f) => f.gravite === 'critique'), resume(sim) + ' | ' + JSON.stringify(b.ponctualite));
+}
+
+console.log('\n— Appareil de voie : verrous et contrôleurs —');
+{
+  const joue = (c: Config, m: Meca, phases: Phase[], jusque = Infinity) => {
+    // Applique les phases en entier (ou jusqu'à la fraction donnée de la dernière visitée).
+    let i = 0;
+    for (const ph of phases) {
+      for (const [v, [, b]] of Object.entries(ph.effets) as [keyof Meca, [number, number]][]) (m as unknown as Record<string, number>)[v] = b;
+      if (++i >= jusque) break;
+    }
+    return analyser(c, m);
+  };
+  const vcc: Config = { commande: 'moteur', verrou: 'vcc', controleur: 'vcc1980', talon: 'non' };
+  const m = mecaInitiale(vcc);
+  const a0 = analyser(vcc, m);
+  verifier('Lame gauche appliquée = aiguille à droite, voie directe (livret § 32.1)', a0.position === 'à droite' && a0.appliquee === 'G' && a0.controle === true);
+  const ph = sequence(vcc, m);
+  verifier('VCC : manœuvre en trois temps', ph.length === 3 && ph[0].nom.startsWith('1er temps') && ph[2].nom.startsWith('3e temps'));
+  const a1 = joue(vcc, m, ph, 1);
+  verifier('VCC : après le 1er temps (C levés), plus de contrôle', a1.controle === false && a1.appliquee === 'G');
+  const m2 = { ...m, s: 1, cG: 1, cD: 1, cmd: 0.8 };
+  const a2 = analyser(vcc, m2);
+  verifier('VCC : appliquée mais non verrouillée → aucun contrôle (§ 32.5)', a2.appliquee === 'D' && a2.controle === false
+    && !a2.contacts.find((k) => k.nom === 'D — application')!.etabli && a2.vitessePointe.startsWith('Non verrouillée'));
+  const a3 = joue(vcc, m, ph);
+  verifier('VCC : fin du 3e temps → aiguille à gauche, verrouillée, contrôle obtenu', a3.position === 'à gauche' && a3.controle === true && a3.tenue.some((t) => t.includes('lame droite verrouillée')));
+
+  const pv: Config = { commande: 'levier-l', verrou: 'aucun', controleur: 'paulve', talon: 'non' };
+  const at = (ecartD: number) => analyser(pv, { ...mecaInitiale(pv), s: 1 - ecartD / COURSE_MM });
+  verifier('Paulvé : contacts d’application établis à 5 mm, coupés à 7 mm', at(5).contacts.find((k) => k.nom.startsWith('ED') && k.nom.includes('1-2'))!.etabli
+    && !at(7).contacts.find((k) => k.nom.startsWith('ED') && k.nom.includes('1-2'))!.etabli);
+  verifier('Paulvé : contacts d’ouverture établis au-delà de 72–75 mm seulement', !at(70).contacts.find((k) => k.nom.startsWith('ED') && k.nom.includes('3-4'))!.etabli
+    && at(76).contacts.find((k) => k.nom.startsWith('ED') && k.nom.includes('3-4'))!.etabli);
+  verifier('Sans verrou : 40 km/h au plus en pointe', at(115).vitessePointe.includes('40 km/h'));
+
+  const vt: Config = { commande: 'levier-i', verrou: 'tringle1960', controleur: 'c1949', talon: 'non' };
+  const mv = mecaInitiale(vt);
+  verifier('Verrou de tringle lancé → contrôleur 1949 établi', analyser(vt, mv).controle === true);
+  verifier('Languette à 35 mm (moins de 40) → circuits ouverts', analyser(vt, { ...mv, lang: 0.5 }).controle === false);
+
+  const r1 = regler(vcc, 'commande', 'saxby');
+  verifier('Choisir le levier Saxby impose une aiguille TR sans verrou', r1.config.verrou === 'aucun' && r1.config.talon === 'TR' && permis(r1.config));
+  const r2 = regler(vcc, 'controleur', 'c1949');
+  verifier('Choisir le contrôleur 1949 impose le verrou de tringle', r2.config.verrou === 'tringle1960' && permis(r2.config));
+  const r3 = regler(pv, 'verrou', 'vcc');
+  verifier('VCC : commande par moteur ou levier à crans + transmission rigide seulement (§ 32.2)', ['moteur', 'levier-i'].includes(r3.config.commande) && r3.config.controleur === 'vcc1980');
+  const ma = mecaInitiale({ commande: 'levier-i', verrou: 'attaque1950', controleur: 'paulve', talon: 'non' });
+  const pha = sequence({ commande: 'levier-i', verrou: 'attaque1950', controleur: 'paulve', talon: 'non' }, ma);
+  verifier('Attaque 1950 : décalage, translation, calage', pha.length === 3 && pha[0].effets.calD?.[1] === 0 && pha[2].effets.calG?.[1] === 1);
 }
 
 console.log(`\n${ok} pass, ${ko} fail`);
