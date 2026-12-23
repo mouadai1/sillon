@@ -52,7 +52,7 @@ export function QuizVue({ quiz, retour }: { quiz: Quiz; retour: () => void }) {
   return (
     <div className="quiz">
       <header className="barre-quiz">
-        <button className="petit" onClick={retour}>← Menu</button>
+        <button className="petit" onClick={retour} aria-label="Retour">←</button>
         <strong>{quiz.titre}</strong>
         <span className="doux">{fini ? 'Terminé' : `${i + 1} / ${questions.length}`} · {bonnes.length} bonne{bonnes.length > 1 ? 's' : ''}</span>
       </header>

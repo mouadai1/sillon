@@ -11,10 +11,10 @@ import type { TypeTraversee } from './adv/traversee';
 const Traversee3D = lazy(() => import('./Traversee3D'));
 type Appareil = 'BS' | TypeTraversee;
 const APPAREILS: { id: Appareil; nom: string }[] = [
-  { id: 'BS', nom: 'Branchement' },
-  { id: 'TO', nom: 'Traversée' },
-  { id: 'TJS', nom: 'TJS' },
-  { id: 'TJD', nom: 'TJD' },
+  { id: 'BS', nom: 'Branchement simple' },
+  { id: 'TO', nom: 'Traversée oblique' },
+  { id: 'TJS', nom: 'Traversée-jonction simple' },
+  { id: 'TJD', nom: 'Traversée-jonction double' },
 ];
 
 export default function Aiguillage3D({ retour }: { retour: () => void }) {
@@ -27,11 +27,9 @@ export default function Aiguillage3D({ retour }: { retour: () => void }) {
     try { history.replaceState(null, '', a === 'BS' ? '#aiguillage-3d' : `#aiguillage-3d/${a.toLowerCase()}`); } catch { /* aperçu */ }
   };
   const selecteur = (
-    <div className="adv-appareils" role="radiogroup" aria-label="Appareil de voie">
-      {APPAREILS.map((a) => (
-        <button key={a.id} role="radio" aria-checked={appareil === a.id} className={appareil === a.id ? 'actif' : ''} onClick={() => choisir(a.id)}>{a.nom}</button>
-      ))}
-    </div>
+    <select className="adv-select" value={appareil} onChange={(e) => choisir(e.target.value as Appareil)} aria-label="Appareil de voie">
+      {APPAREILS.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
+    </select>
   );
   if (appareil === 'BS') return <Branchement retour={retour} selecteur={selecteur} />;
   return (
@@ -236,16 +234,13 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
       </div>
 
       <header className="adv-haut">
-        <button className="adv-menu" onClick={retour} aria-label="Retour au menu">← Menu</button>
-        <div className="adv-titre">
-          <strong>Appareil de voie</strong>
-          <span>branchement simple à gauche · {tangente(tgId).nom} · ouverture des lames exagérée</span>
-        </div>
+        <button className="adv-menu" onClick={retour} aria-label="Retour à l’accueil">←</button>
         {selecteur}
+        <span className="adv-sous-titre">déviation à gauche · {tangente(tgId).nom} · ouverture des lames exagérée</span>
         <div className="adv-etat" aria-live="polite">
           <span className="pastille">Aiguille <strong>{a.position}</strong></span>
           <span className={`pastille ${classeControle}`}>{etatControle}</span>
-          <span className={`pastille ${signalOuvert ? 'ok' : 'rouge'}`}>{signalOuvert ? 'Signal ouvert · aiguille enclenchée' : 'Carré fermé'}</span>
+          <span className={`pastille ${signalOuvert ? 'ok' : 'rouge'}`}>{signalOuvert ? 'Signal ouvert' : 'Carré fermé'}</span>
           {phaseCourante && <span className="pastille phase">{phaseCourante.nom}</span>}
         </div>
       </header>
@@ -269,11 +264,8 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
             {trainEnCours ? 'Manœuvrer sous le train' : <>Manœuvrer <small>vers la {vers}</small></>}
           </button>
           <button className={`adv-rond ${signalOuvert ? 'vert' : 'rouge'}`} onClick={() => api.current?.signal()} disabled={desactive}>
-            {signalOuvert ? 'Fermer le signal' : 'Ouvrir le signal'}
+            Signal <small>{signalOuvert ? 'fermer' : 'ouvrir'}</small>
           </button>
-          {config.commande === 'moteur' && (
-            <button className="adv-rond" onClick={() => api.current?.manoeuvrer(true)} disabled={desactive}>Manivelle</button>
-          )}
           {config.verrou === 'tringle1960' && (
             <button className="adv-rond" onClick={() => api.current?.verrou()} disabled={desactive}>{meca.lang > 0.5 ? 'Retirer le verrou' : 'Lancer le verrou'}</button>
           )}
@@ -282,13 +274,20 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
           )}
         </div>
         <nav className="adv-vues" aria-label="Vues">
-          {VUES.map((v) => (
-            <button key={v.id} className={`puce ${vue === v.id ? 'actif' : ''}`} onClick={() => choisirVue(v.id)} disabled={sansWebGL}>{v.nom}</button>
-          ))}
-          <span className="sep" />
-          <button className={`puce ${ecorche ? 'actif' : ''}`} onClick={basculerEcorche} disabled={sansWebGL} aria-pressed={ecorche}>Écorché</button>
-          <button className={`puce ${ralenti ? 'actif' : ''}`} onClick={basculerRalenti} disabled={sansWebGL} aria-pressed={ralenti}>Ralenti</button>
+          <select className="adv-select petit" value={vue} onChange={(e) => choisirVue(e.target.value as Vue)} disabled={sansWebGL} aria-label="Point de vue">
+            {VUES.map((v) => <option key={v.id} value={v.id}>Vue : {v.nom}</option>)}
+          </select>
           <button className={`puce ${noms ? 'actif' : ''}`} onClick={basculerNoms} disabled={sansWebGL} aria-pressed={noms}>Noms</button>
+          <details className="adv-plus">
+            <summary className="puce">Plus</summary>
+            <div className="adv-plus-menu">
+              <button className={`puce ${ecorche ? 'actif' : ''}`} onClick={basculerEcorche} disabled={sansWebGL} aria-pressed={ecorche}>Écorché</button>
+              <button className={`puce ${ralenti ? 'actif' : ''}`} onClick={basculerRalenti} disabled={sansWebGL} aria-pressed={ralenti}>Ralenti</button>
+              {config.commande === 'moteur' && (
+                <button className="puce" onClick={() => api.current?.manoeuvrer(true)} disabled={desactive}>Manœuvre à la manivelle</button>
+              )}
+            </div>
+          </details>
         </nav>
       </div>
 
@@ -498,8 +497,8 @@ function FicheTangente({ id }: { id: string }) {
                 <th>{v} km/h</th>
                 <td>{fr(d.gamma, 2)}</td>
                 <td>{fr(d.report * 100)} %</td>
-                <td><span className={`niveau ${c}`}>{txt}</span></td>
-                <td><span className="niveau ok">{v > 40 ? 'Normal si verrouillée' : 'Normal'}</span></td>
+                <td><span className={`niv ${c}`}>{txt}</span></td>
+                <td><span className="niv ok">{v > 40 ? 'Normal si verrouillée' : 'Normal'}</span></td>
               </tr>
             );
           })}
@@ -519,7 +518,7 @@ function Prevision({ id, kmh, deviee }: { id: string; kmh: number; deviee: boole
   const [c, txt] = NIVEAUX[d.niveau];
   return (
     <p className="prevision">
-      <strong>Aiguille sur la voie déviée ({t.nom}, limite {t.vDeviee} km/h).</strong> À {kmh} km/h : γ = {fr(d.gamma, 2)} m/s², insuffisance de dévers ≈ {fr(d.insuffisance)} mm, report {fr(d.report * 100)} % → <span className={`niveau ${c}`}>{txt}</span>.
+      <strong>Aiguille sur la voie déviée ({t.nom}, limite {t.vDeviee} km/h).</strong> À {kmh} km/h : γ = {fr(d.gamma, 2)} m/s², insuffisance de dévers ≈ {fr(d.insuffisance)} mm, report {fr(d.report * 100)} % → <span className={`niv ${c}`}>{txt}</span>.
       <span className="doux"> Déraillement à partir de ≈ {fr(d.vDeraillement)} km/h, renversement ≈ {fr(d.vRenversement)} km/h.</span>
     </p>
   );

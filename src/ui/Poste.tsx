@@ -124,7 +124,7 @@ export function Poste({ scenario, retour }: { scenario: Scenario; retour: () => 
   return (
     <div className="poste">
       <header className="barre">
-        <button className="petit" onClick={retour} aria-label="Retour au menu">← Menu</button>
+        <button className="petit" onClick={retour} aria-label="Retour">←</button>
         <div className="titre">
           <strong>{scenario.titre}</strong>
           <span className="doux">{babSillon.nom} — gare-école fictive</span>
@@ -134,9 +134,8 @@ export function Poste({ scenario, retour }: { scenario: Scenario; retour: () => 
           <button className={vue.enMarche ? '' : 'primaire'} onClick={() => { sim.enMarche = !sim.enMarche; setVue(sim.vue()); }} disabled={vue.termine}>
             {vue.enMarche ? '❚❚' : '▶'}
           </button>
-          {[1, 4, 8, 16].map((a) => (
-            <button key={a} className={`petit ${acceleration === a ? 'actif' : ''}`} onClick={() => setAcceleration(a)}>×{a}</button>
-          ))}
+          <button className="petit" title="Accélération du temps" aria-label={`Accélération ×${acceleration}, toucher pour changer`}
+            onClick={() => setAcceleration(({ 1: 4, 4: 8, 8: 16, 16: 1 } as Record<number, number>)[acceleration] ?? 1)}>×{acceleration}</button>
         </div>
         <div className={`note ${fautesCrit ? 'mauvaise' : ''}`} title="Note courante">{vue.score}<small>/100</small></div>
         <button className="petit" onClick={() => setBilan(sim.bilan())}>Terminer</button>

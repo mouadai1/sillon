@@ -86,12 +86,9 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
       </div>
 
       <header className="adv-haut">
-        <button className="adv-menu" onClick={retour} aria-label="Retour au menu">← Menu</button>
-        <div className="adv-titre">
-          <strong>{TITRES[type][0]}</strong>
-          <span>{TITRES[type][1]} · angle exagéré</span>
-        </div>
+        <button className="adv-menu" onClick={retour} aria-label="Retour à l’accueil">←</button>
         {selecteur}
+        <span className="adv-sous-titre">{TITRES[type][1]} · angle exagéré</span>
         <div className="adv-etat" aria-live="polite">
           <span className="pastille">Depuis A : <strong>{depuisA}</strong></span>
           <span className="pastille">Depuis B : <strong>{depuisB}</strong></span>
@@ -107,18 +104,23 @@ export default function Traversee3D({ type, retour, selecteur }: { type: TypeTra
 
       <div className="adv-bas">
         <div className="adv-actions">
-          {routes.map(([de, vers]) => (
-            <button key={de + vers} className="adv-rond" onClick={() => api.current?.itineraire(de, vers)} disabled={occupe}>Itinéraire {de} → {vers}</button>
-          ))}
-          <button className="adv-rond train" onClick={() => api.current?.jouerTrain('A')} disabled={occupe}>▶ Train sur A</button>
-          <button className="adv-rond train" onClick={() => api.current?.jouerTrain('B')} disabled={occupe}>▶ Train sur B</button>
-          {jonctions && <button className="adv-rond train danger" onClick={() => api.current?.jouerTrain('A', true)} disabled={occupe}>▶ Manœuvre sous le train</button>}
+          {jonctions && (
+            <select className="adv-select itin" value="" onChange={(e) => { const [de, vers] = e.target.value.split('') as ['A' | 'B', 'A' | 'B']; if (de) api.current?.itineraire(de, vers); }} disabled={occupe} aria-label="Établir un itinéraire">
+              <option value="">Itinéraire…</option>
+              {routes.map(([de, vers]) => <option key={de + vers} value={de + vers}>De {de} vers {vers}</option>)}
+            </select>
+          )}
+          <select className="adv-select itin train" value="" onChange={(e) => { const v = e.target.value; if (v) api.current?.jouerTrain(v === 'S' ? 'A' : (v as 'A' | 'B'), v === 'S'); }} disabled={occupe} aria-label="Faire passer un train">
+            <option value="">▶ Train…</option>
+            <option value="A">Train sur la voie A</option>
+            <option value="B">Train sur la voie B</option>
+            {jonctions && <option value="S">Manœuvre sous le train (déraillement)</option>}
+          </select>
         </div>
         <nav className="adv-vues" aria-label="Vues">
-          {VUES.filter((v) => jonctions || !v.jonction).map((v) => (
-            <button key={v.id} className={`puce ${vue === v.id ? 'actif' : ''}`} onClick={() => choisirVue(v.id)} disabled={sansWebGL}>{v.nom}</button>
-          ))}
-          <span className="sep" />
+          <select className="adv-select petit" value={vue} onChange={(e) => choisirVue(e.target.value as VueT)} disabled={sansWebGL} aria-label="Point de vue">
+            {VUES.filter((v) => jonctions || !v.jonction).map((v) => <option key={v.id} value={v.id}>Vue : {v.nom}</option>)}
+          </select>
           <button className={`puce ${ralenti ? 'actif' : ''}`} onClick={() => { api.current?.ralenti(!ralenti); setRalenti(!ralenti); }} disabled={sansWebGL} aria-pressed={ralenti}>Ralenti</button>
           <button className={`puce ${noms ? 'actif' : ''}`} onClick={() => { api.current?.noms(!noms); setNoms(!noms); }} disabled={sansWebGL} aria-pressed={noms}>Noms</button>
         </nav>

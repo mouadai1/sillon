@@ -2,7 +2,7 @@ import type { Bilan } from './adv/degats';
 
 export default function BilanDeraillement({ bilan, voir }: { bilan: Bilan; voir?: () => void }) {
   return (
-    <section className="bilan" aria-label="Bilan du déraillement">
+    <section className="bilan-der" aria-label="Bilan du déraillement">
       <h4>{bilan.titre}</h4>
       <p className="bilan-cause"><strong>Cause :</strong> {bilan.cause}</p>
       {voir && <button className="puce" onClick={voir}>Voir le point de montée</button>}
