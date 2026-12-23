@@ -96,6 +96,17 @@ teintées en rouge et repérées, et un bilan donne la cause, le déroulement,
 les dégâts (voie, appareil, matériel) et les mesures à prendre ; l’appareil
 reste en dérangement jusqu’à la remise en état.
 
+**Tangente du branchement** — choix tg 0,13 / 0,11 / 0,085 / 0,05 / 0,034 /
+0,0218 / 0,0154. La géométrie 3D suit la tangente (rayon théorique
+R = e / (1 − cos α), cœur à la bonne distance de la pointe). Fiche : angle,
+1/n, rayon, longueur pointe-cœur, vitesse indicative en voie déviée, et un
+tableau de 30 à 230 km/h (accélération non compensée γ = V²/R, report de
+charge, résultat en voie déviée et en voie directe). En voie déviée, le train
+réagit à sa vitesse : passage normal, excès (inconfort), efforts très élevés,
+déraillement par escalade du boudin sur la file extérieure (γ ≥ 2 m/s²,
+seuil pédagogique) ou renversement (report de charge ≥ 100 %), avec bilan.
+La voie directe n’est pas limitée par la tangente.
+
 Un train (locotracteur et wagon, huit essieux) se joue en pointe, en talon, en
 talonnage (non talonnable, TNR, TR) et à 30–160 km/h : sans verrou au-delà de
 40 km/h, la lame décolle et le train déraille (illustration du livret § 32.1).

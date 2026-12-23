@@ -151,3 +151,14 @@
 .bilan-degats td{padding:4px 0;color:#ffd9cf}
 .bilan-degats tr+tr{border-top:1px solid #ff6b5b33}
 .adv-rond.train.danger{border-color:#ff6b5b;color:#ffb4a8}
+.fiche-tangente{margin:6px 0 12px}
+.table-vitesses{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0}
+.table-vitesses th,.table-vitesses td{padding:4px 6px;text-align:left;border-bottom:1px solid var(--trait)}
+.table-vitesses thead th{color:var(--doux);font-weight:500}
+.table-vitesses tr.limite th,.table-vitesses tr.limite td{background:#2b6f6233}
+.niveau{display:inline-block;padding:1px 7px;border-radius:999px;font-size:12px;white-space:nowrap}
+.niveau.ok{background:#1f4d3a;color:#9fe3bf}
+.niveau.moyen{background:#4d4219;color:#ffe08a}
+.niveau.fort{background:#5a2d12;color:#ffb27a}
+.niveau.grave{background:#6b1a16;color:#ffb4a8;font-weight:600}
+.prevision{font-size:13px;line-height:1.45;background:#0f2427;border:1px solid var(--trait);border-radius:10px;padding:8px 10px;margin:8px 0}

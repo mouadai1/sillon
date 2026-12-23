@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { bilanDeraillement, creerEffets, type Bilan, type CauseDeraillement } from './degats';
+import { dynamique, geometrie, tangente, type Dynamique, type Tangente } from './catalogue';
 import { creerAttaque50, creerLevierI, creerLevierL, creerSaxby, creerVcc, creerVerrou60, nommer, VCC, type Kit } from './pieces';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -15,11 +16,11 @@ import {
 } from './catalogue';
 
 export const G = 1.435;
-const R = 110;
+let R = 110;                           // rayon de la voie déviée (fixé par la tangente)
 const LB = 7.5;
 const OUV = 0.24;                      // ouverture à la pointe, exagérée ×1,5 pour qu’on la voie
 const XMIN = -26;
-const XMAX = 48;
+let XMAX = 48;
 const X_POSTE = -9;                     // bout de la transmission (le poste est raccourci)
 const Y0 = 0.02;                       // dessous des rails (dessus des coussinets)
 const YR = 0.18;                       // dessus des rails
@@ -30,7 +31,14 @@ const X_T2 = 2.7;                      // 2e tringle
 const X_COUPE = 1.8;
 const X_SIG = -4.5;                    // signal de protection (carré), à gauche de la voie
 const f = (x: number) => (x <= 0 ? 0 : R - Math.sqrt(R * R - x * x));
-const XC = Math.sqrt(2 * R * G - G * G);
+let XC = Math.sqrt(2 * R * G - G * G);
+/** Fixe la géométrie (rayon, position du cœur, longueur de la scène) d’après la tangente. À appeler avant creerScene. */
+export function appliquerTangente(tg: number) {
+  const g = geometrie(tg);
+  R = g.R;
+  XC = g.L;
+  XMAX = Math.max(48, XC + 30);
+}
 export const lisse = (u: number) => u * u * (3 - 2 * u);
 export const smax = (a: number, b: number, e = 0.03) => (a + b + Math.sqrt((a - b) ** 2 + e * e)) / 2;
 export const smin = (a: number, b: number, e = 0.01) => (a + b - Math.sqrt((a - b) ** 2 + e * e)) / 2;
@@ -152,7 +160,9 @@ export interface SceneAPI {
   detruire: () => void;
 }
 
-export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): SceneAPI {
+export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config, tgId = '0.11'): SceneAPI {
+  const tgCourante: Tangente = tangente(tgId);
+  appliquerTangente(tgCourante.tg);
   const renderer = new THREE.WebGLRenderer({ antialias: true }); // lève une exception sans WebGL
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -782,7 +792,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
   const ruban = (lat: (x: number) => number) => {
     const g = new THREE.Group();
     const m = new THREE.MeshBasicMaterial({ color: '#52d273', transparent: true, opacity: 0.38, depthWrite: false });
-    const { geo } = balayer(110, 3.1, XMAX - 1, lat, () => [[-0.3, YR + 0.004], [0.3, YR + 0.004], [0.3, YR + 0.006], [-0.3, YR + 0.006]]);
+    const { geo } = balayer(Math.ceil((XMAX - 4) / 0.4), 3.1, XMAX - 1, lat, () => [[-0.3, YR + 0.004], [0.3, YR + 0.004], [0.3, YR + 0.006], [-0.3, YR + 0.006]]);
     g.add(new THREE.Mesh(geo, m));
     const chevron = new THREE.Shape();
     chevron.moveTo(0.45, 0);
@@ -1401,6 +1411,8 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     ralenti: number;
     chute: boolean[];
     etincelle: number;
+    dyn: Dynamique | null;
+    renverse: boolean;
   }
   let train: Train | null = null;
   let trainDeraille = false;
@@ -1459,8 +1471,15 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       const d = tr.deraille[k];
       const kd = d < 0 ? 0 : lisse(Math.min(1, d));
       g.visible = x > XMIN - 4 && x < XMAX + 4;
-      g.position.copy(V(x, l, -0.24 * kd));
-      g.rotation.set(kd * 0.14 * tr.cote[k], Math.atan2(dl * Math.sign(dx), Math.abs(dx)) + kd * 0.06 * tr.cote[k], 0, 'YXZ');
+      if (tr.renverse) {
+        // Couché vers l’extérieur de la courbe (à droite) : il pivote sur la file extérieure.
+        const kr = lisse(Math.min(1, Math.max(0, d * 1.1)));
+        g.position.copy(V(x, l - 1.3 * kr, -0.2 * kr));
+        g.rotation.set(1.42 * kr, Math.atan2(dl * Math.sign(dx), Math.abs(dx)) - kd * 0.05, 0, 'YXZ');
+      } else {
+        g.position.copy(V(x, l, -0.24 * kd));
+        g.rotation.set(kd * 0.14 * tr.cote[k], Math.atan2(dl * Math.sign(dx), Math.abs(dx)) + kd * 0.06 * tr.cote[k], 0, 'YXZ');
+      }
       // Locotracteur : cabine en tête dans le sens de marche
       if (k === 0) g.scale.x = tr.sens;
     });
@@ -1478,10 +1497,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const sens: 1 | -1 = p === 'pointe' || p === 'sous-train' ? 1 : -1;
     const b0: Branche | null = sens === 1 ? null : (p === 'talonnage' ? !devie : devie) ? 'V' : 'D';
     const tr: Train = {
-      sens, tete: sens === 1 ? -12 : 24, v: (kmh / 3.6) * 0.45,
+      sens, tete: sens === 1 ? -12 : Math.max(24, XC + 10), v: (kmh / 3.6) * 0.45,
       branches: OFFSETS.map(() => b0), deraille: [-1, -1], cote: [1, 1],
       mode: p, force: false, retour: 0, sBase: null, decolle: false, manoeuvreDemandee: false, refus: false, t: 0,
-      cause: null, ralenti: 0, chute: [false, false], etincelle: 0,
+      cause: null, ralenti: 0, chute: [false, false], etincelle: 0, dyn: null, renverse: false,
     };
     train = tr;
     trainDeraille = false;
@@ -1509,7 +1528,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     tr.t += dt;
     const derailleQuelque = tr.deraille.some((d) => d >= 0);
     if (derailleQuelque) {
-      tr.v = Math.max(0, tr.v - 2.8 * dt);   // un véhicule déraillé glisse longtemps sur le ballast
+      tr.v = Math.max(0, tr.v - (tr.renverse ? 5 : 2.8) * dt);   // déraillé : il glisse longtemps sur le ballast ; couché : il s’arrête plus vite
       tr.deraille = tr.deraille.map((d) => (d >= 0 ? Math.min(1, d + dt * 1.4) : d));
     }
     tr.tete += tr.sens * tr.v * dt;
@@ -1621,6 +1640,7 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
         signaler(false);
       }
     }
+    deviee(tr, pos);
     const placees = placerTrain(tr, dt);
     if (tr.cause) suivreDeraillement(tr, placees, dt);
 
@@ -1655,8 +1675,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       } else {
         msg = 'Passage en talon, aiguille bien disposée : les roues ont suivi la continuité préétablie.';
       }
+      if (tr.dyn) msg = `${msg} Voie déviée ${tgCourante.nom} à ${kmh} km/h (limite ${tgCourante.vDeviee}) : γ = ${fmt(tr.dyn.gamma, 2)} m/s². ${tr.dyn.texte}`;
+      else if (tr.branches[0] === 'D') msg = `${msg} Voie directe : la tangente ne limite pas la vitesse.`;
       if (tr.refus) msg = `La commande donnée sous le train a été refusée (enclenchement) : l’aiguille n’a pas bougé. ${msg}`;
-      finTrain(msg, cfg.talon === 'non' && tr.force);
+      finTrain(msg, (cfg.talon === 'non' && tr.force) || (!!tr.dyn && tr.dyn.niveau !== 'normal'));
       return false;
     }
     return true;
@@ -1668,7 +1690,10 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     tr.cause = cause;
     tr.ralenti = 2.4;
     const p = V(x, lat, YR + 0.01);
-    effets.repere(p, cause === 'decollement' || cause === 'entrebaillee' ? 'Point de montée : le boudin prend la pointe' : 'Prise en écharpe : les essieux partent sur deux voies', true);
+    effets.repere(p, cause === 'decollement' || cause === 'entrebaillee' ? 'Point de montée : le boudin prend la pointe'
+      : cause === 'survitesse' ? 'Point de montée : le boudin escalade la file extérieure'
+        : cause === 'renversement' ? 'Point de montée : les roues intérieures se soulèvent, le véhicule bascule'
+          : 'Prise en écharpe : les essieux partent sur deux voies', true);
     effets.gerbe(p, 1.2);
   };
   const suivreDeraillement = (tr: Train, pos: { x: number; l: number }[], dt: number) => {
@@ -1691,6 +1716,31 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
       }
     });
   };
+  // ---------------------------------------------------------------- Voie déviée : effet de la vitesse selon la tangente
+  const fmt = (x: number, k = 0) => x.toLocaleString('fr-FR', { maximumFractionDigits: k, minimumFractionDigits: k });
+  const deviee = (tr: Train, pos: number[]) => {
+    if (tr.branches[0] !== 'V' || tr.deraille.some((d) => d >= 0 && tr.cause !== 'survitesse' && tr.cause !== 'renversement')) return;
+    if (!tr.dyn) {
+      tr.dyn = dynamique(tgCourante, kmh);
+      const d = tr.dyn;
+      const grave = d.niveau !== 'normal';
+      rappels.message(`Voie déviée ${tgCourante.nom} (R ≈ ${fmt(R)} m, limite ${tgCourante.vDeviee} km/h) à ${kmh} km/h : γ = ${fmt(d.gamma, 2)} m/s², insuffisance de dévers ≈ ${fmt(d.insuffisance)} mm, report de charge ${fmt(d.report * 100)} %. ${d.texte}`, grave);
+    }
+    const d = tr.dyn;
+    if (d.niveau !== 'deraillement' && d.niveau !== 'renversement') return;
+    // Point de montée : sur la lame courbe en pointe, vers le cœur en talon.
+    const xm = tr.sens === 1 ? 2.6 : XC - 3;
+    VEHICULES.forEach(([ba], k) => {
+      if (tr.deraille[k] >= 0) return;
+      const e = BOGIES[ba][0];
+      const atteint = tr.sens === 1 ? pos[e] > xm : pos[e] < xm;
+      if (!atteint) return;
+      tr.deraille[k] = 0;
+      tr.cote[k] = -1;                                  // vers l’extérieur de la courbe (à droite)
+      if (d.niveau === 'renversement') tr.renverse = true;
+      if (k === 0) debutDeraillement(tr, d.niveau === 'renversement' ? 'renversement' : 'survitesse', xm, -G / 2 + f(xm) + 0.02);
+    });
+  };
   const pieces = (ids: Composant[], x0: number, x1: number) => {
     const res: THREE.Object3D[] = [];
     const b = new THREE.Box3();
@@ -1708,6 +1758,21 @@ export function creerScene(el: HTMLElement, rappels: Rappels, config0: Config): 
     const cause = tr.cause ?? 'entrebaillee';
     meca.avarie = true;
     apresDeraillement = true;
+    if ((cause === 'survitesse' || cause === 'renversement') && tr.dyn) {
+      const xm = tr.sens === 1 ? 2.6 : XC - 3;
+      effets.teinter(pieces(['aiguille', 'coussinets', 'butees', 'intermediaires', 'contre-rails'], tr.sens === 1 ? -1 : XC - 12, tr.sens === 1 ? LB + 6 : XC + 3));
+      effets.repere(V(xm + 0.6, -G / 2 + f(xm + 0.6) - 0.05, YR + 0.02), tr.sens === 1 ? 'Lame courbe ébréchée : le boudin y est monté' : 'Rail courbe extérieur escaladé');
+      effets.repere(V(xm + 5, -G / 2 + f(xm + 5) - 0.25, Y0 + 0.03), 'File extérieure déversée, écartement élargi');
+      effets.repere(V(xm + 8, -G / 2 + f(xm + 8) - 0.6, 0.02), 'Attaches arrachées, traverses entaillées');
+      if (cause === 'renversement') effets.repere(V(tr.tete - tr.sens * 6, f(Math.max(0, tr.tete - tr.sens * 6)) - 2.6, 1.2), 'Véhicule couché vers l’extérieur de la courbe');
+      rappels.bilan?.(bilanDeraillement({
+        cause, kmh, verrou: cfg.verrou, commande: cfg.commande, appareil: 'branchement',
+        deviee: { nom: tgCourante.nom, vLim: tgCourante.vDeviee, R, gamma: tr.dyn.gamma, insuffisance: tr.dyn.insuffisance, report: tr.dyn.report, talon: tr.sens === -1 },
+      }));
+      poser();
+      signaler(false);
+      return;
+    }
     const touchees: Composant[] = ['aiguille', 'tringle1', 'tringle2', 'speciale', 'manoeuvre', 'coussinets', 'butees', 'patte-glissement', 'accouplement'];
     if (cause === 'echarpe-bogie' || cause === 'echarpe-vehicule') touchees.push('vcc', 'piece-verrou', 'c-main', 'verrou1960', 'attaque', 'elastique');
     effets.teinter(pieces(touchees, -1, LB + 0.6));

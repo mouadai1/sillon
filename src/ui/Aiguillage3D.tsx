@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './aiguillage.css';
 import {
-  analyser, COMMANDES, CONFIG_DEFAUT, CONTROLEURS, enclenchementDe, FAMILLES, FICHES, mecaInitiale, presents, regler, TALONS, VERROUS,
-  type Choix, type Composant, type Config, type Fiche, type Meca, type Phase,
+  analyser, COMMANDES, CONFIG_DEFAUT, CONTROLEURS, dynamique, enclenchementDe, FAMILLES, FICHES, geometrie, mecaInitiale, presents, regler, TALONS,
+  TANGENTE_DEFAUT, tangente, TANGENTES, VERROUS, type Choix, type Composant, type Config, type Fiche, type Meca, type Phase,
 } from './adv/catalogue';
 import type { Bilan, Passage, SceneAPI, Vue } from './adv/scene';
 import BilanDeraillement from './BilanDeraillement';
@@ -105,6 +105,9 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
   const [piece, setPiece] = useState<string | null>(null);
   const [typeAig, setTypeAig] = useState<'flexibles' | 'articulees'>('flexibles');
   const [panneau, setPanneau] = useState(grand);
+  const [tgId, setTgId] = useState(TANGENTE_DEFAUT);
+  const reprise = useRef({ config, kmh, enclenche, typeAig });
+  reprise.current = { config, kmh, enclenche, typeAig };
   const panneauRef = useRef(panneau);
   panneauRef.current = panneau;
 
@@ -138,8 +141,17 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
             setBilan(b);
             if (b) { setOnglet('train'); setPanneau(true); }
           },
-        }, CONFIG_DEFAUT);
+        }, reprise.current.config, tgId);
         api.current = scene;
+        // La scène est reconstruite quand la tangente change : on lui redonne les réglages en cours.
+        const r = reprise.current;
+        scene.vitesseTrain(r.kmh);
+        scene.enclenchement(r.enclenche);
+        if (r.typeAig === 'articulees') scene.aiguilles('articulees');
+        setMeca(mecaInitiale(r.config));
+        setBilan(null);
+        setDeraille(false);
+        setTrainEnCours(false);
         scene.surligner('aiguille');
       } catch (e) {
         // Pas de WebGL : les réglages, l’état et les fiches restent utilisables.
@@ -152,7 +164,7 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
       scene?.detruire();
       api.current = null;
     };
-  }, []);
+  }, [tgId]);
 
   useEffect(() => { api.current?.surligner(choisi); }, [choisi]);
 
@@ -227,7 +239,7 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
         <button className="adv-menu" onClick={retour} aria-label="Retour au menu">← Menu</button>
         <div className="adv-titre">
           <strong>Appareil de voie</strong>
-          <span>branchement simple à gauche · angle et ouverture exagérés</span>
+          <span>branchement simple à gauche · {tangente(tgId).nom} · ouverture des lames exagérée</span>
         </div>
         {selecteur}
         <div className="adv-etat" aria-live="polite">
@@ -295,6 +307,8 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
                 <Rangee titre="Verrouillage" choix={VERROUS} valeur={config.verrou} changer={(v) => changer('verrou', v)} bloque={occupe || trainEnCours} />
                 <Rangee titre="Contrôleur" choix={CONTROLEURS} valeur={config.controleur} changer={(v) => changer('controleur', v)} bloque={occupe || trainEnCours} />
                 <Rangee titre="Talonnage" choix={TALONS} valeur={config.talon} changer={(v) => changer('talon', v)} bloque={occupe || trainEnCours} />
+                <Rangee titre="Tangente" choix={TANGENTES.map((t) => ({ id: t.id, nom: t.nom, court: `${t.nom} · ${t.vDeviee} km/h`, texte: t.note }))} valeur={tgId} changer={setTgId} bloque={occupe || trainEnCours} />
+                <FicheTangente id={tgId} />
                 <Rangee titre="Aiguilles" choix={[
                   { id: 'flexibles', nom: 'Flexibles à talon encastré', court: 'Flexibles, talon encastré', texte: '' },
                   { id: 'articulees', nom: 'Articulées', court: 'Articulées (pattes d’articulation)', texte: '' },
@@ -366,11 +380,12 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
                 <div className="rangee">
                   <span className="rangee-titre">Vitesse</span>
                   <div className="puces" role="radiogroup" aria-label="Vitesse du train">
-                    {[30, 40, 60, 100, 160].map((v) => (
+                    {[30, 40, 60, 80, 100, 130, 160, 230].map((v) => (
                       <button key={v} role="radio" aria-checked={kmh === v} className={`puce ${kmh === v ? 'actif' : ''}`} onClick={() => choisirKmh(v)} disabled={trainEnCours}>{v} km/h</button>
                     ))}
                   </div>
                 </div>
+                <Prevision id={tgId} kmh={kmh} deviee={a.appliquee === 'D'} />
                 {caseEnclenche}
                 <div className="jeu">
                   <button onClick={() => jouerTrain('pointe')} disabled={desactive}><b>▶ En pointe</b><span>la lame appliquée guide les roues ; au-delà de 40 km/h, essayez sans verrou</span></button>
@@ -446,5 +461,66 @@ function Branchement({ retour, selecteur }: { retour: () => void; selecteur: Rea
         )}
       </aside>
     </div>
+  );
+}
+
+const fr = (x: number, k = 0) => x.toLocaleString('fr-FR', { maximumFractionDigits: k, minimumFractionDigits: k });
+const NIVEAUX = {
+  normal: ['ok', 'Normal'],
+  inconfort: ['moyen', 'Excès : inconfort, chocs'],
+  risque: ['fort', 'Efforts très élevés'],
+  deraillement: ['grave', 'Déraillement'],
+  renversement: ['grave', 'Renversement'],
+} as const;
+
+/** Paramètres de la tangente choisie et réaction du train selon la vitesse, en voie déviée et en voie directe. */
+function FicheTangente({ id }: { id: string }) {
+  const t = tangente(id);
+  const g = geometrie(t.tg);
+  return (
+    <div className="fiche-tangente">
+      <dl className="etat-liste">
+        <dt>Angle</dt><dd>{t.nom} = 1/{fr(g.unSur, 1)} · α ≈ {fr(g.alphaDeg, 2)}°</dd>
+        <dt>Rayon déviée</dt><dd>≈ {fr(g.R)} m <span className="doux">(théorique)</span></dd>
+        <dt>Pointe → cœur</dt><dd>≈ {fr(g.L, 1)} m</dd>
+        <dt>V déviée</dt><dd><strong>{t.vDeviee} km/h</strong></dd>
+        <dt>V directe</dt><dd>celle de la ligne (verrou si &gt; 40 km/h en pointe)</dd>
+      </dl>
+      <p className="doux petit-texte">{t.note}</p>
+      <table className="table-vitesses">
+        <thead><tr><th>Vitesse</th><th>γ (m/s²)</th><th>Report</th><th>Voie déviée</th><th>Voie directe</th></tr></thead>
+        <tbody>
+          {[30, 40, 60, 80, 100, 130, 160, 230].map((v) => {
+            const d = dynamique(t, v);
+            const [c, txt] = NIVEAUX[d.niveau];
+            return (
+              <tr key={v} className={v === t.vDeviee ? 'limite' : ''}>
+                <th>{v} km/h</th>
+                <td>{fr(d.gamma, 2)}</td>
+                <td>{fr(d.report * 100)} %</td>
+                <td><span className={`niveau ${c}`}>{txt}</span></td>
+                <td><span className="niveau ok">{v > 40 ? 'Normal si verrouillée' : 'Normal'}</span></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="doux petit-texte">La voie déviée n’a pas de dévers : toute l’accélération γ = V²/R agit sur les voyageurs et sur la file extérieure. Report = part de la charge passée sur les roues extérieures (100 % : renversement). Modèle simplifié et seuils pédagogiques (déraillement à partir de γ ≈ 2 m/s²) ; vitesses indicatives : la vitesse applicable est celle des documents de la ligne.</p>
+    </div>
+  );
+}
+
+function Prevision({ id, kmh, deviee }: { id: string; kmh: number; deviee: boolean }) {
+  const t = tangente(id);
+  if (!deviee) {
+    return <p className="prevision"><strong>Aiguille sur la voie directe.</strong> La tangente ({t.nom}) ne limite pas la vitesse : à {kmh} km/h, passage normal{kmh > 40 ? ' si l’aiguille est verrouillée (en pointe)' : ''}.</p>;
+  }
+  const d = dynamique(t, kmh);
+  const [c, txt] = NIVEAUX[d.niveau];
+  return (
+    <p className="prevision">
+      <strong>Aiguille sur la voie déviée ({t.nom}, limite {t.vDeviee} km/h).</strong> À {kmh} km/h : γ = {fr(d.gamma, 2)} m/s², insuffisance de dévers ≈ {fr(d.insuffisance)} mm, report {fr(d.report * 100)} % → <span className={`niveau ${c}`}>{txt}</span>.
+      <span className="doux"> Déraillement à partir de ≈ {fr(d.vDeraillement)} km/h, renversement ≈ {fr(d.vRenversement)} km/h.</span>
+    </p>
   );
 }

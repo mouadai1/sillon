@@ -26,7 +26,7 @@ const critiques = (sim: Simulation) => fautes(sim).filter((f) => f.gravite === '
 const resume = (sim: Simulation) => fautes(sim).map((f) => `[${f.gravite}] ${f.libelle}`).join(' | ');
 
 import { pilote } from './pilote';
-import { analyser, COURSE_MM, enclenchementDe, mecaInitiale, permis, regler, sequence, signalOuvrable, type Config, type Meca, type Phase } from '../src/ui/adv/catalogue';
+import { dynamique, geometrie, tangente, TANGENTES, analyser, COURSE_MM, enclenchementDe, mecaInitiale, permis, regler, sequence, signalOuvrable, type Config, type Meca, type Phase } from '../src/ui/adv/catalogue';
 // ===========================================================================
 console.log('\n— Tableau des itinéraires —');
 {
@@ -332,6 +332,15 @@ console.log('\n— Appareil de voie : verrous et contrôleurs —');
   verifier('Signal ouvrable seulement aiguille contrôlée, sans boulon',
     signalOuvrable(vcc, mecaInitiale(vcc), false) === null && signalOuvrable(vcc, { ...mecaInitiale(vcc), s: 0.5 }, false) !== null
     && signalOuvrable(vcc, { ...mecaInitiale(vcc), cG: 1 }, false) !== null && signalOuvrable(vcc, mecaInitiale(vcc), true) !== null);
+  // Tangente et voie déviée
+  const g11 = geometrie(0.11);
+  verifier('tg 0,11 : α ≈ 6,28°, R théorique ≈ 239 m, cœur à ≈ 26 m de la pointe', Math.abs(g11.alphaDeg - 6.28) < 0.02 && Math.abs(g11.R - 239) < 2 && Math.abs(g11.L - 26.1) < 0.3);
+  verifier('Plus la tangente est petite, plus le rayon est grand', TANGENTES.every((t, i) => i === 0 || geometrie(t.tg).R > geometrie(TANGENTES[i - 1].tg).R));
+  verifier('À la vitesse limite, chaque tangente passe normalement (γ ≤ 0,7 m/s²)', TANGENTES.every((t) => dynamique(t, t.vDeviee).niveau === 'normal' && dynamique(t, t.vDeviee).gamma <= 0.71));
+  const t11 = tangente('0.11');
+  verifier('tg 0,11 : 60 km/h = efforts très élevés, 80 km/h = déraillement, 130 km/h = renversement',
+    dynamique(t11, 60).niveau === 'risque' && dynamique(t11, 80).niveau === 'deraillement' && dynamique(t11, 130).niveau === 'renversement');
+  verifier('tg 0,05 à 160 km/h : pas de déraillement dans le modèle, mais excès', ['inconfort', 'risque'].includes(dynamique(tangente('0.05'), 160).niveau));
 }
 
 console.log(`\n${ok} pass, ${ko} fail`);

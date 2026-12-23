@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 
-export type CauseDeraillement = 'decollement' | 'entrebaillee' | 'echarpe-bogie' | 'echarpe-vehicule';
+export type CauseDeraillement = 'decollement' | 'entrebaillee' | 'echarpe-bogie' | 'echarpe-vehicule' | 'survitesse' | 'renversement';
 
 export interface Bilan {
   titre: string;
@@ -22,9 +22,57 @@ export interface ContexteBilan {
   verrou: 'vcc' | 'tringle1960' | 'attaque1950' | 'aucun' | 'tj';
   commande: string;
   appareil: 'branchement' | 'TJS' | 'TJD';
+  /** Franchissement de la voie déviée (causes survitesse et renversement). */
+  deviee?: { nom: string; vLim: number; R: number; gamma: number; insuffisance: number; report: number; talon: boolean };
+}
+
+function bilanDeviee(c: ContexteBilan): Bilan {
+  const d = c.deviee!;
+  const renv = c.cause === 'renversement';
+  const n = (x: number, k = 0) => x.toLocaleString('fr-FR', { maximumFractionDigits: k, minimumFractionDigits: k });
+  return {
+    titre: renv ? 'Renversement en voie déviée (excès de vitesse)' : 'Déraillement en voie déviée (excès de vitesse)',
+    cause: `Voie déviée d’un branchement ${d.nom} (rayon ≈ ${n(d.R)} m, vitesse limite ${d.vLim} km/h) franchie à ${c.kmh} km/h. Accélération non compensée γ = V²/R ≈ ${n(d.gamma, 2)} m/s², soit environ ${n(d.insuffisance)} mm d’insuffisance de dévers ; report de charge sur la file extérieure ≈ ${n(d.report * 100)} %.`,
+    deroulement: renv
+      ? [
+        `Le train entre dans la voie déviée ${d.talon ? 'par le talon' : 'par la pointe'} sans ralentir. L’appareil n’a pas de dévers : toute la force centrifuge pousse les véhicules vers l’extérieur de la courbe.`,
+        'Le poids se reporte sur les roues extérieures ; les roues intérieures se déchargent jusqu’à ne plus porter.',
+        'POINT DE MONTÉE : les roues intérieures se soulèvent, les boudins extérieurs montent sur la file extérieure (lame courbe puis rail courbe).',
+        'Le véhicule bascule vers l’extérieur de la courbe et se couche sur le ballast, en entraînant le suivant.',
+        'Le gabarit de la voie voisine et les installations proches (signal, caténaire, poteaux) peuvent être engagés.',
+      ]
+      : [
+        `Le train entre dans la voie déviée ${d.talon ? 'par le talon' : 'par la pointe'} trop vite. L’appareil n’a pas de dévers : la force centrifuge n’est pas compensée.`,
+        'La roue extérieure du premier essieu est plaquée contre la file extérieure : à la pointe, c’est la lame courbe, attaquée sous un angle (choc, coup de lacet).',
+        'POINT DE MONTÉE : l’effort latéral devient trop grand devant la charge verticale ; le boudin escalade le champignon de la lame courbe.',
+        'POINT DE CHUTE : l’essieu tombe à l’extérieur de la courbe ; les roues labourent traverses et attaches.',
+        'Le bogie se met en travers, le véhicule déraillé entraîne le suivant et s’arrête déporté vers l’extérieur.',
+      ],
+    degats: [
+      { piece: 'Lame courbe (file extérieure)', etat: 'marquée, ébréchée ou déversée par le boudin qui l’a escaladée' },
+      { piece: 'Rail courbe et rail intermédiaire extérieurs', etat: 'déversés, écartement élargi' },
+      { piece: 'Coussinets, selles et attaches de la file extérieure', etat: 'cassés, tire-fonds arrachés' },
+      { piece: 'Contre-rail et cœur', etat: 'à examiner (chocs latéraux)' },
+      { piece: 'Traverses', etat: 'entaillées par les roues sur tout le parcours déraillé' },
+      { piece: 'Ballast', etat: 'labouré et projeté' },
+      ...(renv ? [{ piece: 'Installations voisines', etat: 'signal, caténaire et poteaux possiblement heurtés ; gabarit de la voie voisine engagé' }] : []),
+    ],
+    materiel: renv
+      ? ['Caisses couchées : structure, vitrages, attelages arrachés', 'Bogies et essieux à examiner, organes de frein', 'Victimes possibles : alerte des secours prioritaire']
+      : ['Boudins et bandages des roues extérieures marqués', 'Essieux, bogies, boîtes d’essieu et timonerie de frein à examiner', 'Attelage et caisse à vérifier'],
+    mesures: [
+      ...(renv ? ['Alerter les secours et protéger les personnes en priorité.'] : []),
+      'Arrêter et retenir les circulations ; protéger l’obstacle, et la voie voisine si son gabarit est engagé.',
+      'Aviser le poste et le régulateur ; l’appareil est mis en dérangement.',
+      'Ne rien déplacer avant les constatations : point de montée, traces sur les traverses, position de chaque essieu, enregistrements de vitesse (bande, enregistreur).',
+      'Rechercher pourquoi la vitesse limite de la voie déviée n’a pas été respectée : signalisation de l’itinéraire dévié (annonce, rappel de ralentissement), conduite.',
+      'Remise en état : lames, rails et attaches remplacés, écartement et nivellement vérifiés avant reprise des circulations.',
+    ],
+  };
 }
 
 export function bilanDeraillement(c: ContexteBilan): Bilan {
+  if ((c.cause === 'survitesse' || c.cause === 'renversement') && c.deviee) return bilanDeviee(c);
   const verrouNom = c.verrou === 'vcc' ? 'verrous carter-coussinet (VCC)' : c.verrou === 'tringle1960' ? 'verrou de tringle 1960' : c.verrou === 'attaque1950' ? 'appareil d’attaque et de calage' : c.verrou === 'tj' ? 'VCC des aiguilles extérieures' : '';
   const ou = c.appareil === 'branchement' ? 'l’aiguillage' : `l’aiguillage ouest de la ${c.appareil}`;
   const priseDePointe = c.cause === 'decollement' || c.cause === 'entrebaillee';

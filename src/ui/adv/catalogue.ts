@@ -401,6 +401,7 @@ export const FICHES = {
   saxby: { famille: 'Commande', nom: 'Levier talonnable et renversable à ressorts « Saxby »', texte: 'Bâti (1) : deux flasques assemblés par deux entretoises, axes (2)(3) ; levier de manœuvre (4) ; dispositif de rappel : chape (8), arbre (9) qui coulisse dans l’axe (3), ressorts (10)(11), pièces (12)(13), rondelles (14), cales (15) ; amortisseur de fin de course : anneau Mégiflex (16), plaques (17)(18), ressort (19), écrou (20) ; lisse de protection (21) peinte en blanc avec le numéro de l’aiguille. Rappel nul à mi-course ; 220 daN (aiguillage), 400 daN (TJD), 110 daN (talon articulé). Pas de butée : la course s’arrête à l’application des aiguilles. Au talonnage, il confirme le renversement.', ref: 'Saxby et contrepoids (doc. de formation)' },
   intermediaires: { famille: 'Croisement', nom: 'Rails intermédiaires', texte: 'Ils relient le talon des aiguilles au croisement : un rail droit pour la voie directe, un rail courbe pour la voie déviée.', ref: 'Livret § 33.1' },
   coeur: { famille: 'Croisement', nom: 'Cœur de croisement', texte: 'Là où la file intérieure de la voie déviée franchit la file qu’elle rencontre. Construit en rails assemblés ou en acier au manganèse (cœur monobloc moulé). Chaque file comporte une interruption inévitable, la lacune, pour laisser passer le boudin de l’autre file. Au-delà de 200 km/h : cœur à pointe mobile (continuité du guidage, pas de choc). Croisement = 1 cœur, 2 rails extérieurs, 2 contre-rails.', ref: 'Rappel des appareils de voie · livret § 33.1' },
+  tangente: { famille: 'Croisement', nom: 'Tangente du branchement', texte: 'Un branchement se désigne par la tangente de son angle de croisement (tg 0,085 = 1/11,8 ; tg 0,05 = 1/20…). Plus la tangente est petite, plus le rayon de la voie déviée est grand, plus l’appareil est long, et plus on peut le franchir vite en voie déviée. La voie directe n’est pas limitée par la tangente : on y roule à la vitesse de la ligne (aiguille verrouillée si elle est prise en pointe à plus de 40 km/h). Dans la voie déviée il n’y a pas de dévers : toute l’accélération centrifuge V²/R est « non compensée ».', ref: 'Livret § 33.1 · Rappel des appareils de voie' },
   'coeur-traversee': { famille: 'Croisement', nom: 'Cœur de traversée', texte: 'Dans une traversée, les deux files d’une voie franchissent en même temps les deux files de l’autre : quatre croisements. Aux deux angles aigus, deux cœurs de croisement ordinaires ; aux deux angles obtus, deux cœurs de traversée, construits en rails assemblés ou en acier moulé. Pour des raisons d’isolement, il n’existe pas d’entretoise de liaison entre les deux cœurs : ce sont des crapauds de butée qui empêchent leur déplacement transversal. Ils ont aussi une lacune, fonction de l’angle et de l’ornière ; le guidage des roues y est plus difficile à assurer, d’où les contre-rails coudés de part et d’autre de la pointe.', ref: 'Rappel des appareils de voie (la traversée)' },
   traversee: { famille: 'Croisement', nom: 'Traversée oblique, TJS, TJD', texte: 'La traversée permet le passage des circulations suivant des itinéraires qui se coupent. Traversée oblique : les deux voies se croisent sans communication. Traversée-jonction simple (TJS) : une jonction courbe relie les deux voies d’un seul côté, avec ses aiguilles. Traversée-jonction double (TJD) : deux jonctions, quatre itinéraires ; chaque demi-TJD (un côté) se manœuvre en une fois. Verrouillage : un VCC sur chacune des aiguilles d’une TJS, mais un verrou J (bâti et C-main réduits) sur l’aiguille intérieure, entre deux rails rapprochés ; sur une TJD, un VCC sur chacune des aiguilles EXTÉRIEURES seulement, les intérieures étant reliées aux extérieures. Aiguilles de TJ : 9 m au plus. Pièces de bois 3G (3600 mm) sous les verrous.', ref: 'Rappel des appareils de voie · Verrou carter-coussinet' },
   pattes: { famille: 'Croisement', nom: 'Pattes de lièvre', texte: 'Rails extérieurs du cœur : chacun s’écarte après la gorge et longe la branche opposée de la pointe de cœur ; il porte la roue au droit de la lacune.', ref: 'Rappel des appareils de voie' },
@@ -441,4 +442,85 @@ export function presents(c: Config): Set<Composant> {
   if (c.commande === 'levier-i') { p.add('levier-i'); p.add('renvoi'); }
   else p.add(c.commande);
   return p;
+}
+
+// --- Tangente du branchement et franchissement en voie déviée ---------------
+
+export interface Tangente {
+  id: string;
+  tg: number;
+  nom: string;
+  /** Vitesse indicative en voie déviée (km/h). */
+  vDeviee: number;
+  note: string;
+}
+
+/** Branchements à déviation courants. Vitesses indicatives : la vitesse applicable est celle des documents de la ligne. */
+export const TANGENTES: Tangente[] = [
+  { id: '0.13', tg: 0.13, nom: 'tg 0,13', vDeviee: 30, note: 'Petit branchement de gare et de faisceau (1/7,7).' },
+  { id: '0.11', tg: 0.11, nom: 'tg 0,11', vDeviee: 40, note: 'Le plus courant en gare (1/9) ; versions courte (C) et longue (L).' },
+  { id: '0.085', tg: 0.085, nom: 'tg 0,085', vDeviee: 60, note: 'Branchement de communication (1/11,8), souvent à double attaque ; parfois 70 km/h.' },
+  { id: '0.05', tg: 0.05, nom: 'tg 0,05', vDeviee: 100, note: 'Grand branchement (1/20) de bifurcation ; 90 ou 100 km/h selon le modèle.' },
+  { id: '0.034', tg: 0.034, nom: 'tg 0,034', vDeviee: 130, note: 'Bifurcation rapide (1/29).' },
+  { id: '0.0218', tg: 0.0218, nom: 'tg 0,0218', vDeviee: 170, note: 'LGV (1/46) : cœur à pointe mobile, verrouillé comme un carter-coussinet (non modélisé ici).' },
+  { id: '0.0154', tg: 0.0154, nom: 'tg 0,0154', vDeviee: 230, note: 'LGV (1/65) : cœur à pointe mobile (non modélisé ici).' },
+];
+export const TANGENTE_DEFAUT = '0.11';
+export const tangente = (id: string) => TANGENTES.find((t) => t.id === id) ?? TANGENTES[1];
+
+export const G_VOIE = 1.435;
+/** Géométrie théorique : courbe circulaire tangente à la voie directe à la pointe, qui coupe la file opposée sous l’angle α. */
+export function geometrie(tg: number) {
+  const alpha = Math.atan(tg);
+  const R = G_VOIE / (1 - Math.cos(alpha));
+  const L = Math.sqrt(2 * R * G_VOIE - G_VOIE * G_VOIE);   // de la pointe d’aiguille à la pointe de cœur
+  return { alphaDeg: (alpha * 180) / Math.PI, R, L, unSur: 1 / tg };
+}
+
+// Constantes du modèle : centre de gravité à 1,8 m au-dessus du rail, 1,5 m entre cercles de roulement.
+const H_CG = 1.8;
+const S_ROUL = 1.5;
+const GRAV = 9.81;
+/** Seuils pédagogiques d’accélération non compensée (m/s²). */
+export const SEUILS = { normal: 0.7, risque: 1.0, deraillement: 2.0 };
+
+export type NiveauDeviee = 'normal' | 'inconfort' | 'risque' | 'deraillement' | 'renversement';
+
+export interface Dynamique {
+  /** Accélération non compensée γ = V²/R (pas de dévers dans l’appareil), m/s². */
+  gamma: number;
+  /** Insuffisance de dévers équivalente (mm) : 11,8 V²/R. */
+  insuffisance: number;
+  /** Report de charge sur la file extérieure, en part de la charge statique. */
+  report: number;
+  /** Vitesse de renversement théorique (km/h). */
+  vRenversement: number;
+  /** Vitesse à partir de laquelle le modèle fait dérailler (km/h). */
+  vDeraillement: number;
+  niveau: NiveauDeviee;
+  texte: string;
+}
+
+export function dynamique(t: Tangente, kmh: number): Dynamique {
+  const { R } = geometrie(t.tg);
+  const v = kmh / 3.6;
+  const gamma = (v * v) / R;
+  const insuffisance = (11.8 * kmh * kmh) / R;
+  const report = (2 * H_CG * gamma) / (GRAV * S_ROUL);
+  const vRenversement = Math.sqrt((GRAV * S_ROUL * R) / (2 * H_CG)) * 3.6;
+  const vDeraillement = Math.sqrt(SEUILS.deraillement * R) * 3.6;
+  let niveau: NiveauDeviee;
+  if (report >= 1) niveau = 'renversement';
+  else if (gamma >= SEUILS.deraillement) niveau = 'deraillement';
+  else if (kmh <= t.vDeviee) niveau = 'normal';
+  else if (gamma <= SEUILS.risque) niveau = 'inconfort';
+  else niveau = 'risque';
+  const texte: Record<NiveauDeviee, string> = {
+    normal: `Vitesse admise : la voie déviée n’a pas de dévers, la force centrifuge reste faible (γ ≈ ${gamma.toFixed(2)} m/s²). Passage normal.`,
+    inconfort: `Excès de vitesse (limite ${t.vDeviee} km/h). Pas de danger immédiat, mais choc latéral (coup de lacet) à l’attaque de l’aiguille, voyageurs déportés, usure de la lame courbe et du contre-rail.`,
+    risque: `Excès de vitesse important. Efforts latéraux très élevés sur la file extérieure (lame courbe, rail courbe) : déversement et écartement forcés possibles, le boudin peut monter sur le rail si la voie ou le matériel est usé. L’appareil doit être examiné.`,
+    deraillement: `Déraillement : la force centrifuge plaque le boudin de la roue extérieure contre la lame courbe ; l’effort latéral dépasse ce que la charge verticale peut retenir, le boudin escalade le rail et l’essieu tombe vers l’extérieur de la courbe.`,
+    renversement: `Renversement : la roue intérieure se décharge complètement (report de charge ≥ 100 %) ; le véhicule bascule vers l’extérieur de la courbe.`,
+  };
+  return { gamma, insuffisance, report, vRenversement, vDeraillement, niveau, texte: texte[niveau] };
 }
